@@ -1,1 +1,20 @@
-# Nexus-ecosystem
+# Nexus Ecosystem
+
+Independent modular Minecraft MMORPG plugin ecosystem for Paper.
+
+**Status:** Architecture baseline; implementation has not started.  
+**Architecture:** Separate module JARs with shared NexusCore.  
+**Storage:** YAML/JSON definitions, SQLite/MySQL runtime data, Paper PDC metadata.  
+**Compatibility:** Broad interoperability and migration goal, verified per plugin version and feature. Perfect emulation is not assumed.
+
+## Start here
+1. Read [AGENTS.md](AGENTS.md) before code changes.
+2. Read [documentation index](docs/README.md).
+3. Read [system overview](docs/architecture/SYSTEM_OVERVIEW.md).
+4. Read [architecture decision](docs/decisions/ADR-001-initial-architecture.md).
+5. Follow [roadmap](docs/development/ROADMAP.md).
+
+## Initial order
+NexusCore → NexusSkills → NexusCombat → NexusMobs → NexusItems → compatibility/migration → expansion modules.
+
+**Important:** Design documents describe the target architecture, not implemented functionality. Do not claim a module, API, command or migration path exists until code and tests verify it.
