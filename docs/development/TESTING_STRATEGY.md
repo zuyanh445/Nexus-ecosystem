@@ -10,7 +10,7 @@ Every task reports exact commands, passed/failed tests, tests not run, Java/Pape
 
 ## M0 checks
 
-- Unit tests: `./gradlew test --no-daemon --console=plain` (28 in `nexus-common`, 37 in `nexus-core`).
+- Unit tests: `./gradlew clean build --no-daemon --console=plain` (28 in `nexus-common`, 47 in `nexus-core`; 75 total). Coverage includes queue capacity rejection, drain of a full queue on shutdown, SQLite connection open failure, immediate initialization, close before initialization, shutdown racing initialization, and pending-future completion on worker termination.
 - Build and shaded JAR: `./gradlew build --no-daemon --console=plain`.
 - Staging smoke test: local disposable Paper 26.3-277 server bound to `127.0.0.1:25599`; verify startup, `nexus status`, clean stop, config file and SQLite database creation.
 - Not covered in M0: real player command execution, cross-plugin classloading with a gameplay module, MySQL, and production deployment.

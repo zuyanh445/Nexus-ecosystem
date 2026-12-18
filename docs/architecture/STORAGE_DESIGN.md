@@ -16,7 +16,9 @@ CREATE TABLE IF NOT EXISTS nexus_schema_version (
 
 - Initialization inserts one row with version `1` and an ISO-8601 `applied_at` value, then runs a `SELECT 1` smoke check.
 - A database with a different schema version fails initialization with a clear error. Migrations are not implemented yet.
-- One dedicated daemon worker thread owns the SQLite connection. Startup, schema work, health checks and future database operations run off the server thread.
+- One dedicated daemon worker thread owns the SQLite connection. The worker starts only when `initialize()` is called; initialization state and its future exist before the worker can fail. Startup, schema work, health checks and future database operations run off the server thread.
+- The pending operation queue is bounded (default capacity 64, configurable for tests). Submissions beyond the capacity are rejected with a failed future (`RejectedExecutionException`). One extra queue slot is reserved for the close marker so a full queue can still drain on shutdown.
+- A startup failure completes the initialization future exceptionally. Closing before initialization is safe. Worker termination completes any active or queued futures exceptionally or cancels them.
 - Shutdown stops accepting new operations, drains queued work through a close marker with a bounded wait, then cancels remaining futures, closes the connection, interrupts the worker and waits for a short bounded grace period. Shutdown is synchronous and idempotent.
 
 ## Approved direction for later milestones

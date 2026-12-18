@@ -9,7 +9,7 @@
 - Minimal synchronous typed `EventBus` with closeable subscriptions and listener exception isolation.
 - Module metadata schema version 1 parsing and dependency validation, independent of Paper. M0 validates the bundled `nexus-core` descriptor only.
 - Strict configuration loading and validation on a background executor. Failed reloads keep the last-known-good snapshot.
-- SQLite storage backend with schema version 1, schema initialization, smoke check and bounded deterministic shutdown.
+- SQLite storage backend with schema version 1, schema initialization, smoke check and bounded deterministic shutdown. The SQLite worker starts on `initialize()`; startup failures complete the initialization future exceptionally. Pending queues in `SqliteStorage` and `BoundedSerialExecutor` are bounded (default capacity 64) and reject full-queue submissions with `RejectedExecutionException`.
 - `/nexus status` with permission `nexus.command.status` (default `op`).
 - Optional integration detection by Paper plugin name and enabled state for `MythicMobs` and `MMOItems`.
 - Bounded cleanup of services, events, executors, SQLite connection and Paper service/permission registrations during disable.
