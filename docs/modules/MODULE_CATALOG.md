@@ -1,19 +1,24 @@
 # Module Catalog
 
-**Status: Planned.**
+**Status: M0 foundation implemented; gameplay modules Planned.**
 
-| Module | Responsibility | Priority |
-|---|---|---|
-| NexusCore | Lifecycle, services, events, config, storage, registries, diagnostics | P0 |
-| NexusSkills | Triggers, conditions, targets, actions, cooldowns | P0 |
-| NexusCombat | Damage pipeline, damage types, mitigation | P1 |
-| NexusMobs | Custom mobs, bosses, phases, spawn, AI, drops | P1 |
-| NexusItems | Items, stats, rarity, abilities, crafting, upgrades | P2 |
-| NexusEnchant | Custom enchantments | P3 |
-| NexusRPG | Classes, levels, EXP, attributes, progression | P3 |
-| NexusDungeons | Instances, parties, waves, encounters, rewards | P3 |
-| NexusQuest | Quests, progress, achievements | P3 |
-| NexusHUD | Boss bars and player status UI | P3 |
-| NexusModels | Model-provider and animation integrations | P3 |
+| Module | Responsibility | Priority | Status |
+|---|---|---|---|
+| NexusCore | Lifecycle, services, events, config, storage, registries, diagnostics | P0 | M0 foundation implemented |
+| NexusSkills | Triggers, conditions, targets, actions, cooldowns | P0 | Planned |
+| NexusCombat | Damage pipeline, damage types, mitigation | P1 | Planned |
+| NexusMobs | Custom mobs, bosses, phases, spawn, AI, drops | P1 | Planned |
+| NexusItems | Items, stats, rarity, abilities, crafting, upgrades | P2 | Planned |
+| NexusEnchant | Custom enchantments | P3 | Planned |
+| NexusRPG | Classes, levels, EXP, attributes, progression | P3 | Planned |
+| NexusDungeons | Instances, parties, waves, encounters, rewards | P3 | Planned |
+| NexusQuest | Quests, progress, achievements | P3 | Planned |
+| NexusHUD | Boss bars and player status UI | P3 | Planned |
+| NexusModels | Model-provider and animation integrations | P3 | Planned |
 
-Potential optional adapters: nexus-mythicmobs, nexus-mmoitems, nexus-mythiclib, nexus-placeholderapi, nexus-skript, nexus-worldguard, nexus-modelengine. Use stable lowercase namespaced IDs; finalize ID grammar before registries are implemented.
+Potential optional adapters: nexus-mythicmobs, nexus-mmoitems, nexus-mythiclib, nexus-placeholderapi, nexus-skript, nexus-worldguard, nexus-modelengine.
+
+## ID grammar (finalized for M0)
+- Module IDs match `[a-z][a-z0-9-]{0,63}`.
+- Service key namespace and key parts match `[a-z][a-z0-9-]{0,63}` and are written as `namespace:key`.
+- Module metadata uses `nexus-module.yml` schema version 1. See `docs/modules/NEXUS_CORE.md` and ADR-002.

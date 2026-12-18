@@ -1,0 +1,6 @@
+name: NexusCore
+version: '${version}'
+main: io.github.zuyanh445.nexus.core.NexusCorePlugin
+description: Core foundation for the Nexus Ecosystem.
+author: Nexus Ecosystem
+api-version: '26.3'

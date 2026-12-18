@@ -1,6 +1,6 @@
 # Architecture
 
-**Status: Approved target design.**
+**Status: Approved target design; M0 foundation implemented.**
 
 ## Layers
 1. nexus-api: public interfaces and shared domain contracts.
@@ -11,6 +11,8 @@
 6. Integration adapters: optional third-party connections.
 
 Each deployable module is a separate JAR and follows Paper's normal plugin lifecycle. NexusCore is a required dependency for Nexus gameplay modules. Do not build a custom loader that bypasses Paper or force-enables/disables plugins.
+
+M0 implements only the four foundation Gradle projects. `nexus-core` is the only deployable plugin JAR; `nexus-paper` is a library. The exact Paper plugin dependency and classloading contract is in [PACKAGING_AND_CLASSLOADING.md](PACKAGING_AND_CLASSLOADING.md). Gameplay modules are planned for later milestones.
 
 Modules declare stable IDs, versions, compatible Nexus API ranges and required/optional dependencies. Use public service interfaces and typed events. Avoid circular dependencies and private implementation access.
 

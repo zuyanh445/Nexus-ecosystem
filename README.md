@@ -2,9 +2,9 @@
 
 Independent modular Minecraft MMORPG plugin ecosystem for Paper.
 
-**Status:** Architecture baseline; implementation has not started.  
-**Architecture:** Separate module JARs with shared NexusCore.  
-**Storage:** YAML/JSON definitions, SQLite/MySQL runtime data, Paper PDC metadata.  
+**Status:** M0 NexusCore foundation implemented; gameplay modules are not implemented yet.
+**Architecture:** Separate module JARs with shared NexusCore.
+**Storage:** YAML/JSON definitions, SQLite/MySQL runtime data, Paper PDC metadata. M0 uses SQLite only.
 **Compatibility:** Broad interoperability and migration goal, verified per plugin version and feature. Perfect emulation is not assumed.
 
 ## Start here
