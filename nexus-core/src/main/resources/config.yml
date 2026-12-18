@@ -1,0 +1,6 @@
+storage:
+  type: sqlite
+  sqlite:
+    file: data/nexus.db
+diagnostics:
+  debug: false

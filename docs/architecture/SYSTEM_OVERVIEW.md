@@ -1,6 +1,6 @@
 # System Overview
 
-**Status: Approved target design; implementation pending.**
+**Status: Approved target design; M0 core foundation implemented.**
 
 Nexus Ecosystem is an independent modular Minecraft MMORPG plugin ecosystem intended to provide custom mobs, bosses, skills, combat, items and RPG progression without requiring MythicMobs or MMOItems at runtime.
 
@@ -19,4 +19,4 @@ Reproducing every third-party feature; guaranteeing undocumented behavior; build
 
 “Full compatibility” means broad practical interoperability and migration coverage, not guaranteed perfect emulation. Support must be stated per plugin version and feature, with tests and diagnostics.
 
-**Current repository state:** documentation baseline only. Do not claim any plugin module, API, command or migration path is implemented until code and tests demonstrate it.
+**Current repository state:** M0 NexusCore foundation is implemented. It includes the Gradle build, Paper-free API/common projects, Paper adapter library, NexusCore plugin lifecycle, minimal service registry and event bus, module metadata validation, strict config loading, SQLite schema v1, `/nexus status`, tests and CI workflow. Gameplay modules, gameplay APIs, MySQL, reload commands and compatibility adapters are not implemented yet. See `docs/development/DEVELOPMENT_LOG.md` for exact verification results and limitations.

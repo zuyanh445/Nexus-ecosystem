@@ -1,0 +1,6 @@
+schema-version: 1
+id: nexus-core
+version: '${version}'
+nexus-api: '>=0.1.0 <0.2.0'
+requires: []
+optional: []

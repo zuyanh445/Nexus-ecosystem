@@ -1,0 +1,225 @@
+package io.github.zuyanh445.nexus.core.storage;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.time.Duration;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+class SqliteStorageTest {
+
+    @TempDir
+    Path tempDir;
+
+    @Test
+    void initializeCreatesSchemaAndPassesSmokeCheck() throws Exception {
+        Path databaseFile = tempDir.resolve("data/nexus.db");
+        SqliteStorage storage = new SqliteStorage(databaseFile);
+        try {
+            CompletableFuture<Void> init = storage.initialize();
+            assertSame(init, storage.initialize());
+            init.get(5, TimeUnit.SECONDS);
+            assertTrue(storage.isReady());
+            assertTrue(storage.ping().get(5, TimeUnit.SECONDS));
+            assertEquals(SqliteStorage.SCHEMA_VERSION, storage.schemaVersion().get(5, TimeUnit.SECONDS));
+            assertNull(storage.failure());
+            assertTrue(Files.exists(databaseFile));
+        } finally {
+            assertTrue(storage.close(Duration.ofSeconds(5)));
+        }
+    }
+
+    @Test
+    void reopenPreservesSchemaVersionAndSingleVersionRow() throws Exception {
+        Path databaseFile = tempDir.resolve("data/nexus.db");
+        SqliteStorage first = new SqliteStorage(databaseFile);
+        try {
+            first.initialize().get(5, TimeUnit.SECONDS);
+        } finally {
+            assertTrue(first.close(Duration.ofSeconds(5)));
+        }
+
+        SqliteStorage second = new SqliteStorage(databaseFile);
+        try {
+            second.initialize().get(5, TimeUnit.SECONDS);
+            assertEquals(SqliteStorage.SCHEMA_VERSION, second.schemaVersion().get(5, TimeUnit.SECONDS));
+            int rows = second.execute("count schema rows", connection -> {
+                try (Statement statement = connection.createStatement();
+                     ResultSet result = statement.executeQuery("SELECT COUNT(*) FROM nexus_schema_version")) {
+                    result.next();
+                    return result.getInt(1);
+                }
+            }).get(5, TimeUnit.SECONDS);
+            assertEquals(1, rows);
+        } finally {
+            assertTrue(second.close(Duration.ofSeconds(5)));
+        }
+    }
+
+    @Test
+    void closeRejectsNewOperationsAndIsIdempotent() throws Exception {
+        SqliteStorage storage = new SqliteStorage(tempDir.resolve("data/nexus.db"));
+        storage.initialize().get(5, TimeUnit.SECONDS);
+        assertTrue(storage.close(Duration.ofSeconds(5)));
+        assertFalse(storage.isReady());
+
+        CompletableFuture<Boolean> ping = storage.ping();
+        assertTrue(ping.isCompletedExceptionally());
+        ExecutionException failure = assertThrows(ExecutionException.class, () -> ping.get(1, TimeUnit.SECONDS));
+        assertInstanceOf(RejectedExecutionException.class, failure.getCause());
+        assertTrue(storage.close(Duration.ofSeconds(5)));
+    }
+
+    @Test
+    void closeBeforeInitializeStopsWorkerAndRejectsInitialize() {
+        SqliteStorage storage = new SqliteStorage(tempDir.resolve("data/nexus.db"));
+        assertTrue(storage.close(Duration.ofSeconds(1)));
+        assertTrue(storage.initialize().isCompletedExceptionally());
+        assertTrue(storage.close(Duration.ofSeconds(1)));
+    }
+
+    @Test
+    void operationsBeforeInitializeAreRejected() {
+        SqliteStorage storage = new SqliteStorage(tempDir.resolve("data/nexus.db"));
+        try {
+            assertTrue(storage.ping().isCompletedExceptionally());
+            assertTrue(storage.schemaVersion().isCompletedExceptionally());
+        } finally {
+            assertTrue(storage.close(Duration.ofSeconds(1)));
+        }
+    }
+
+    @Test
+    void closeDrainsQueuedWorkWithinTimeout() throws Exception {
+        SqliteStorage storage = new SqliteStorage(tempDir.resolve("data/nexus.db"));
+        storage.initialize().get(5, TimeUnit.SECONDS);
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        AtomicInteger secondRan = new AtomicInteger();
+        try {
+            CompletableFuture<Integer> first = storage.execute("first", connection -> {
+                started.countDown();
+                if (!release.await(5, TimeUnit.SECONDS)) {
+                    throw new SQLException("release timeout");
+                }
+                return 1;
+            });
+            CompletableFuture<Integer> second = storage.execute("second", connection -> {
+                secondRan.incrementAndGet();
+                return 2;
+            });
+            assertTrue(started.await(2, TimeUnit.SECONDS));
+            Thread releaser = Thread.ofVirtual().start(() -> {
+                try {
+                    Thread.sleep(150);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+                release.countDown();
+            });
+
+            long start = System.nanoTime();
+            boolean closed = storage.close(Duration.ofSeconds(5));
+            long elapsedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+
+            assertTrue(closed);
+            assertTrue(elapsedMillis < 3000, "close took " + elapsedMillis + " ms");
+            assertEquals(1, first.get(1, TimeUnit.SECONDS));
+            assertEquals(2, second.get(1, TimeUnit.SECONDS));
+            assertEquals(1, secondRan.get());
+            releaser.join(1000);
+        } finally {
+            storage.close(Duration.ofSeconds(1));
+        }
+    }
+
+    @Test
+    void closeTimeoutCancelsPendingWorkAndReleasesConnection() throws Exception {
+        Path databaseFile = tempDir.resolve("data/nexus.db");
+        SqliteStorage storage = new SqliteStorage(databaseFile);
+        storage.initialize().get(5, TimeUnit.SECONDS);
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch never = new CountDownLatch(1);
+        AtomicInteger secondRan = new AtomicInteger();
+        CompletableFuture<Integer> first = storage.execute("block", connection -> {
+            started.countDown();
+            never.await();
+            return 1;
+        });
+        CompletableFuture<Integer> second = storage.execute("queued", connection -> {
+            secondRan.incrementAndGet();
+            return 2;
+        });
+        assertTrue(started.await(2, TimeUnit.SECONDS));
+
+        long start = System.nanoTime();
+        boolean closed = storage.close(Duration.ofMillis(150));
+        long elapsedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+
+        assertTrue(closed, "worker should stop after interruption");
+        assertTrue(elapsedMillis < 2000, "close took " + elapsedMillis + " ms");
+        assertTrue(first.isCancelled());
+        assertTrue(second.isCancelled());
+        assertEquals(0, secondRan.get());
+        assertFalse(storage.isReady());
+
+        SqliteStorage reopened = new SqliteStorage(databaseFile);
+        try {
+            reopened.initialize().get(5, TimeUnit.SECONDS);
+            assertTrue(reopened.ping().get(5, TimeUnit.SECONDS));
+            assertEquals(SqliteStorage.SCHEMA_VERSION, reopened.schemaVersion().get(5, TimeUnit.SECONDS));
+        } finally {
+            assertTrue(reopened.close(Duration.ofSeconds(5)));
+        }
+    }
+
+    @Test
+    void unsupportedSchemaVersionFailsInitialization() throws Exception {
+        Path databaseFile = tempDir.resolve("data/nexus.db");
+        Files.createDirectories(databaseFile.getParent());
+        Class.forName("org.sqlite.JDBC");
+        try (Connection connection = DriverManager.getConnection("jdbc:sqlite:" + databaseFile);
+             Statement statement = connection.createStatement()) {
+            statement.executeUpdate("""
+                    CREATE TABLE nexus_schema_version (
+                        version INTEGER PRIMARY KEY,
+                        applied_at TEXT NOT NULL
+                    )
+                    """);
+            statement.executeUpdate(
+                    "INSERT INTO nexus_schema_version (version, applied_at) VALUES (99, 'test')");
+        }
+
+        SqliteStorage storage = new SqliteStorage(databaseFile);
+        try {
+            ExecutionException failure = assertThrows(ExecutionException.class,
+                    () -> storage.initialize().get(5, TimeUnit.SECONDS));
+            assertInstanceOf(SQLException.class, failure.getCause());
+            assertTrue(failure.getCause().getMessage().contains("Unsupported database schema version 99"));
+            assertFalse(storage.isReady());
+            assertNotNull(storage.failure());
+        } finally {
+            assertTrue(storage.close(Duration.ofSeconds(5)));
+        }
+    }
+}
