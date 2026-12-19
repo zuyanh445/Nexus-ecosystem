@@ -8,8 +8,11 @@ Exit: clean build, tests pass, Core starts/stops on staging server.
 
 Evidence: `./gradlew build` passed with 65 unit tests; NexusCore 0.1.0-SNAPSHOT loaded, enabled, answered `nexus status`, and stopped cleanly on local Paper 26.3-277 staging (Java 25.0.5.1+2). See `DEVELOPMENT_LOG.md` for commands and limitations.
 
-## M1 — NexusSkills (P0)
-Typed model; trigger/condition/target/action registries; bounded context/expression evaluator; cooldowns; initial actions; cancellation; tests.
+## M1 — NexusSkills (P0) — Implemented (2026-12-19)
+Paper-free public skills API; strict YAML schema/validation; trigger/condition/target/action registries; initial actions, conditions and selectors; cooldowns; bounded execution limits; delayed execution and cancellation; tests.
+Exit: clean build, tests pass, separate NexusSkills JAR loads with NexusCore on staging, a skill executes real Paper actions, invalid reload keeps last-known-good, shutdown cleans up.
+
+Evidence: `./gradlew clean build --no-daemon --console=plain` passed on Java 25.0.5.1+2 with 109 tests (28 `nexus-common`, 47 `nexus-core`, 34 `nexus-skills`); NexusSkills 0.1.0-SNAPSHOT loaded with NexusCore on Paper 26.3-277 staging and ran SOUND/DELAY/PARTICLE and DAMAGE/POTION/TELEPORT skills; invalid reload preserved 6 active skills; shutdown was clean. See `DEVELOPMENT_LOG.md` and `docs/modules/NEXUS_SKILLS.md` for details and limitations.
 
 ## M2 — NexusCombat + NexusMobs (P1)
 Damage pipeline; mob definitions/tracking; boss phases/bar; Skills integration; drops/spawn rules.

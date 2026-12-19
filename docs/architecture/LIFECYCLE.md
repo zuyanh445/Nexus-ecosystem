@@ -1,6 +1,6 @@
 # Lifecycle
 
-**Status: Approved requirements; M0 core lifecycle implemented.**
+**Status: Approved requirements; M0 NexusCore and M1 NexusSkills lifecycles implemented.**
 
 NexusCore and every module JAR follow Paper's documented plugin lifecycle. Do not instantiate, force-enable or force-disable other Paper plugins.
 
@@ -11,6 +11,14 @@ NexusCore and every module JAR follow Paper's documented plugin lifecycle. Do no
 4. On a config or storage failure, NexusCore stays enabled in a degraded state and reports the failure in `/nexus status`. It never claims storage is ready when initialization failed.
 5. On `onDisable`, NexusCore closes the event bus and service registry, closes the config executor with a bounded wait, closes SQLite with a bounded wait, removes the permission and unregisters the Paper service. Shutdown is synchronous with bounded waits, not fire-and-forget.
 6. Paper owns plugin command cleanup on disable.
+
+## M1 NexusSkills lifecycle
+1. Paper loads NexusSkills from `paper-plugin.yml` after NexusCore (`load: BEFORE`, required, `join-classpath: true`) and calls `onEnable` on the server thread.
+2. `onEnable` loads `NexusApi` from Paper's `ServicesManager`. If it is unavailable, NexusSkills logs an error and disables itself through Paper's plugin manager.
+3. NexusSkills creates `SkillEngine` with `SkillLimits.defaults()`, `BukkitSkillScheduler`, `BukkitSkillEnvironment` and `ThreadLocalRandom`. `SkillsModule.start()` registers the engine as `SkillsApi` in the NexusCore service registry under `nexus:skills` and starts asynchronous initial loading of `plugins/NexusSkills/skills`.
+4. Loading runs on the bounded `NexusSkills-Loader` worker. The initial result logs the loaded skill count or validation errors. A failed initial load leaves the catalog empty; a failed later reload keeps the previous catalog.
+5. On `onDisable`, `SkillsModule.close()` closes the service registration first, then closes the engine: new invocations/reloads are rejected, active executions and pending delayed handles are cancelled, the loader executor closes with a bounded wait, the catalog and cooldowns are cleared, and registries are closed. Close is idempotent and logs `NexusSkills disabled.`.
+6. M1 registers no commands, permissions, listeners or standalone scheduled tasks; all scheduled work belongs to engine executions and is cancelled on shutdown.
 
 ## Conceptual module states for later milestones
 discovered → metadata validated → dependencies checked → initialized → enabled → active → disabling → disabled/failed. Exact implementation must respect Paper lifecycle.

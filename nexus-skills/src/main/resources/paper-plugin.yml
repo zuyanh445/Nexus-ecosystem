@@ -1,0 +1,12 @@
+name: NexusSkills
+version: '${version}'
+main: io.github.zuyanh445.nexus.skills.NexusSkillsPlugin
+description: Reusable skill execution engine for the Nexus Ecosystem.
+author: Nexus Ecosystem
+api-version: '26.3'
+dependencies:
+  server:
+    NexusCore:
+      load: BEFORE
+      required: true
+      join-classpath: true

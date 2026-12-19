@@ -2,7 +2,7 @@
 
 Independent modular Minecraft MMORPG plugin ecosystem for Paper.
 
-**Status:** M0 NexusCore foundation implemented; gameplay modules are not implemented yet.
+**Status:** M0 NexusCore foundation and M1 NexusSkills skill engine implemented; other gameplay modules are not implemented yet.
 **Architecture:** Separate module JARs with shared NexusCore.
 **Storage:** YAML/JSON definitions, SQLite/MySQL runtime data, Paper PDC metadata. M0 uses SQLite only.
 **Compatibility:** Broad interoperability and migration goal, verified per plugin version and feature. Perfect emulation is not assumed.
@@ -17,4 +17,4 @@ Independent modular Minecraft MMORPG plugin ecosystem for Paper.
 ## Initial order
 NexusCore → NexusSkills → NexusCombat → NexusMobs → NexusItems → compatibility/migration → expansion modules.
 
-**Important:** Design documents describe the target architecture, not implemented functionality. Do not claim a module, API, command or migration path exists until code and tests verify it.
+**Important:** Design documents describe the target architecture and implemented milestones. Do not claim a module, API, command or migration path exists until code and tests verify it. See [NexusSkills](docs/modules/NEXUS_SKILLS.md) for the implemented M1 skill engine.

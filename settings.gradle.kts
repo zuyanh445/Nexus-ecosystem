@@ -20,4 +20,5 @@ include(
     "nexus-common",
     "nexus-paper",
     "nexus-core",
+    "nexus-skills",
 )

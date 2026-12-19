@@ -1,6 +1,6 @@
 # System Overview
 
-**Status: Approved target design; M0 core foundation implemented.**
+**Status: Approved target design; M0 core foundation and M1 NexusSkills implemented.**
 
 Nexus Ecosystem is an independent modular Minecraft MMORPG plugin ecosystem intended to provide custom mobs, bosses, skills, combat, items and RPG progression without requiring MythicMobs or MMOItems at runtime.
 
@@ -19,4 +19,4 @@ Reproducing every third-party feature; guaranteeing undocumented behavior; build
 
 “Full compatibility” means broad practical interoperability and migration coverage, not guaranteed perfect emulation. Support must be stated per plugin version and feature, with tests and diagnostics.
 
-**Current repository state:** M0 NexusCore foundation is implemented. It includes the Gradle build, Paper-free API/common projects, Paper adapter library, NexusCore plugin lifecycle, minimal service registry and event bus, module metadata validation, strict config loading, SQLite schema v1, `/nexus status`, tests and CI workflow. Gameplay modules, gameplay APIs, MySQL, reload commands and compatibility adapters are not implemented yet. See `docs/development/DEVELOPMENT_LOG.md` for exact verification results and limitations.
+**Current repository state:** M0 NexusCore foundation and M1 NexusSkills are implemented. NexusCore provides the Gradle build, Paper-free API/common projects, Paper adapter library, plugin lifecycle, minimal service registry and event bus, module metadata validation, strict config loading, SQLite schema v1, `/nexus status`, tests and CI workflow. NexusSkills is a separate deployable Paper plugin JAR with a Paper-free public skills API in `nexus-api`, strict YAML validation, immutable definitions, trigger/condition/target/action registries, bounded execution limits, delayed execution/cancellation and a minimal built-in action set. Other gameplay modules, event-driven triggers, MySQL, reload commands and compatibility adapters are not implemented yet. See `docs/modules/NEXUS_SKILLS.md` and `docs/development/DEVELOPMENT_LOG.md` for exact behavior, verification results and limitations.

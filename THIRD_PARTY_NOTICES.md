@@ -1,7 +1,11 @@
 # Third-Party Notices
 
-NexusCore M0 bundles these third-party libraries in `nexus-core-0.1.0-SNAPSHOT.jar`.
-This file does not choose a license for the Nexus Ecosystem project itself.
+Nexus Ecosystem M1 deployable JARs bundle these third-party libraries:
+
+- `nexus-core-0.1.0-SNAPSHOT.jar`: SQLite JDBC and SnakeYAML Engine (relocated to `io.github.zuyanh445.nexus.libs.snakeyaml`).
+- `nexus-skills-0.1.0-SNAPSHOT.jar`: SnakeYAML Engine (relocated to `io.github.zuyanh445.nexus.skills.libs.snakeyaml.engine`).
+
+This file does not choose a license for the Nexus Ecosystem project itself. Both JARs include this notice and the `third_party/` license files under `META-INF/third-party/`.
 
 ## SQLite JDBC
 
@@ -14,6 +18,7 @@ This file does not choose a license for the Nexus Ecosystem project itself.
   this repository and shaded JAR. The Apache License 2.0 text is included in
   `third_party/LICENSE-APACHE-2.0.txt` and inside the SQLite JDBC JAR.
 - SQLite itself is in the public domain: https://www.sqlite.org/copyright.html
+- Bundled only in the NexusCore JAR.
 
 ## SnakeYAML Engine
 
@@ -21,11 +26,15 @@ This file does not choose a license for the Nexus Ecosystem project itself.
 - Project: https://codeberg.org/snakeyaml/snakeyaml-engine
 - License: Apache License 2.0
 - License text: `third_party/LICENSE-APACHE-2.0.txt`
+- Bundled in NexusCore and NexusSkills in separate relocated packages so the two
+  plugins do not conflict on the classpath.
 
 ## Not bundled
 
 - The Paper API and all its transitive dependencies are `compileOnly` for build
-  and test compilation. They are not bundled into the NexusCore JAR.
+  and test compilation. They are not bundled into either deployable JAR.
 - SLF4J API is provided by the Paper server at runtime and is not bundled into
-  the NexusCore JAR.
-- JUnit is a test-only dependency and is not bundled into the NexusCore JAR.
+  either deployable JAR.
+- JUnit is a test-only dependency and is not bundled into either deployable JAR.
+- `nexus-api` is not bundled into the NexusSkills JAR; NexusCore provides the
+  single copy through Paper's `join-classpath` dependency.

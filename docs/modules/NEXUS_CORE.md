@@ -1,6 +1,6 @@
 # NexusCore Specification
 
-**Status: Partially implemented (M0 foundation).**
+**Status: Implemented (M0 foundation); M1 NexusSkills consumes `NexusApi` and the service registry.**
 
 ## Implemented in M0
 - Paper plugin entry point using `paper-plugin.yml` and Paper 26.3.
@@ -34,5 +34,6 @@ Expose interfaces, not mutable internals; document thread-safety/lifecycle valid
 - Only `/nexus status` is implemented. Config reload exists as a service API for tests and later command wiring; there is no reload command yet.
 - Only SQLite is supported. No gameplay tables exist.
 - Paper plugins are marked experimental by Paper. Staging verification is required for each target Paper update.
-- Cross-plugin `join-classpath` access is documented but not yet exercised by a gameplay module.
+- Cross-plugin `join-classpath` access was exercised by NexusSkills in M1 staging: `NexusApi` loaded from `NexusCore.jar`, `SkillsApi` loaded from `NexusSkills.jar`, and `nexus:skills` resolved through NexusCore's service registry. Core's M0 implementation is unchanged.
+- Core's runtime module metadata loader still validates only the bundled NexusCore descriptor; the NexusSkills descriptor is packaged and was validated offline with the same parser.
 - No project license has been selected yet.
