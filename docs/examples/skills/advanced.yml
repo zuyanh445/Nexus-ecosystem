@@ -1,0 +1,49 @@
+schema-version: 1
+skills:
+  mend-ally:
+    trigger: MANUAL
+    cooldown-ticks: 60
+    conditions:
+      - type: TARGET_EXISTS
+      - type: HEALTH_BELOW
+        health: 10.0
+    target: TARGET
+    actions:
+      - type: MESSAGE
+        text: "You are healed."
+      - type: HEAL
+        amount: 4.0
+      - type: PARTICLE
+        particle: HEART
+        count: 8
+      - type: SOUND
+        sound: entity.player.levelup
+      - type: DELAY
+        ticks: 10
+      - type: CHAIN
+        skill: announce-mend
+  announce-mend:
+    trigger: MANUAL
+    target: PLAYERS_NEARBY
+    target-options:
+      radius: 8.0
+      limit: 10
+    conditions:
+      - type: ALWAYS
+    actions:
+      - type: MESSAGE
+        text: "An ally was healed."
+      - type: SOUND
+        sound: block.note_block.bell
+  blink-forward:
+    trigger: MANUAL
+    cooldown-ticks: 20
+    target: SELF
+    actions:
+      - type: TELEPORT
+        offset-x: 0.0
+        offset-y: 0.0
+        offset-z: 3.0
+      - type: PARTICLE
+        particle: PORTAL
+        count: 20
