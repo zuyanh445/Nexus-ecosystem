@@ -58,10 +58,19 @@ public interface SkillsApi {
      * <p>The returned future completes with {@link SkillExecutionResult.Status#SUCCESS},
      * {@link SkillExecutionResult.Status#SKIPPED} (conditions not met or
      * cooldown active), {@link SkillExecutionResult.Status#FAILED} (invalid
-     * skill or trigger, runtime error or limit exceeded) or
-     * {@link SkillExecutionResult.Status#CANCELLED}. It completes exceptionally
-     * with {@link IllegalStateException} only when the engine is closed or the
-     * server scheduler rejects the task.</p>
+     * skill or trigger, runtime error or limit exceeded — including when
+     * {@code invocation.targetIds().size()} exceeds
+     * {@link SkillLimits#maxTargetsPerSelector()}, which is rejected before any
+     * entity lookup) or {@link SkillExecutionResult.Status#CANCELLED}. It
+     * completes exceptionally with {@link IllegalStateException} only when the
+     * engine is closed, the execution ID is already active, or the server
+     * scheduler rejects the task.</p>
+     *
+     * <p>Callers must not block the Paper server thread waiting for the
+     * returned future (for example with {@code .get()} or {@code .join()}),
+     * because delayed executions require the Paper scheduler to keep running.
+     * Callbacks may execute on whichever thread completes the future; schedule
+     * any Paper/Bukkit follow-up work on the server thread appropriately.</p>
      *
      * @throws NullPointerException if {@code invocation} is null
      */

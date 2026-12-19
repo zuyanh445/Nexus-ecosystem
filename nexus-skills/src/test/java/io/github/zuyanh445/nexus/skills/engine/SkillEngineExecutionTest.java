@@ -423,6 +423,175 @@ class SkillEngineExecutionTest {
     }
 
     @Test
+    void explicitTargetCountAtLimitSucceedsAndPreservesDeduplication() throws Exception {
+        SkillLimits limits = new SkillLimits(8, 64, 2, 128, 1200L);
+        try (SkillTestFixture fixture = SkillTestFixture.create(tempDir, limits, new Random(1L))) {
+            FakeTarget first = new FakeTarget("one", false, true, ORIGIN);
+            FakeTarget second = new FakeTarget("two", false, true, ORIGIN);
+            fixture.env.add(first);
+            fixture.env.add(second);
+            load(fixture, """
+                    schema-version: 1
+                    skills:
+                      strike:
+                        trigger: MANUAL
+                        target: TARGET
+                        actions:
+                          - type: DAMAGE
+                            amount: 1
+                    """);
+
+            SkillExecutionResult atLimit = fixture.invoke(
+                    new SkillInvocation("strike", null, List.of(first.id(), second.id()), ORIGIN));
+            assertEquals(Status.SUCCESS, atLimit.status(), atLimit::message);
+            assertEquals(2, atLimit.targetsSelected());
+            assertEquals(1, atLimit.actionsExecuted());
+            assertEquals(2, fixture.env.findTargetCalls());
+            assertEquals(List.of("damage:one:1.0", "damage:two:1.0"), fixture.env.calls());
+
+            fixture.env.clearCalls();
+            fixture.env.clearFindTargetCalls();
+            SkillExecutionResult deduped = fixture.invoke(
+                    new SkillInvocation("strike", null, List.of(first.id(), first.id()), ORIGIN));
+            assertEquals(Status.SUCCESS, deduped.status(), deduped::message);
+            assertEquals(1, deduped.targetsSelected());
+            assertEquals(List.of("damage:one:1.0"), fixture.env.calls());
+
+            fixture.env.clearCalls();
+            fixture.env.clearFindTargetCalls();
+            SkillExecutionResult withMissing = fixture.invoke(
+                    new SkillInvocation("strike", null, List.of(second.id(), UUID.randomUUID()), ORIGIN));
+            assertEquals(Status.SUCCESS, withMissing.status(), withMissing::message);
+            assertEquals(1, withMissing.targetsSelected());
+            assertEquals(List.of("damage:two:1.0"), fixture.env.calls());
+        }
+    }
+
+    @Test
+    void explicitTargetCountAboveLimitFailsWithoutResolvingTargets() throws Exception {
+        SkillLimits limits = new SkillLimits(8, 64, 2, 128, 1200L);
+        try (SkillTestFixture fixture = SkillTestFixture.create(tempDir, limits, new Random(1L))) {
+            FakeTarget caster = new FakeTarget("caster", true, true, ORIGIN);
+            FakeTarget first = new FakeTarget("one", false, true, ORIGIN);
+            FakeTarget second = new FakeTarget("two", false, true, ORIGIN);
+            FakeTarget third = new FakeTarget("three", false, true, ORIGIN);
+            fixture.env.add(caster);
+            fixture.env.add(first);
+            fixture.env.add(second);
+            fixture.env.add(third);
+            load(fixture, """
+                    schema-version: 1
+                    skills:
+                      strike:
+                        trigger: MANUAL
+                        cooldown-ticks: 40
+                        target: TARGET
+                        actions:
+                          - type: DAMAGE
+                            amount: 1
+                    """);
+
+            SkillExecutionResult oversized = fixture.invoke(new SkillInvocation(
+                    "oversized-1", "strike", "MANUAL", caster.id(),
+                    List.of(first.id(), second.id(), third.id()), ORIGIN, Map.of()));
+            assertEquals(Status.FAILED, oversized.status());
+            assertTrue(oversized.message().contains("Explicit target limit exceeded"));
+            assertTrue(oversized.message().contains("maximum 2"));
+            assertTrue(oversized.message().contains("got 3"));
+            assertEquals(0, oversized.actionsExecuted());
+            assertEquals(0, oversized.targetsSelected());
+            assertEquals(0, fixture.env.findTargetCalls());
+            assertTrue(fixture.env.calls().isEmpty());
+            assertFalse(fixture.engine.cancelExecution("oversized-1"));
+
+            SkillExecutionResult oversizedDuplicates = fixture.invoke(new SkillInvocation(
+                    "oversized-dup", "strike", "MANUAL", caster.id(),
+                    List.of(first.id(), first.id(), first.id()), ORIGIN, Map.of()));
+            assertEquals(Status.FAILED, oversizedDuplicates.status());
+            assertEquals(0, fixture.env.findTargetCalls());
+            assertFalse(fixture.engine.cancelExecution("oversized-dup"));
+
+            // Reusing the rejected execution ID succeeds, confirming cleanup and no cooldown set.
+            SkillExecutionResult reused = fixture.invoke(new SkillInvocation(
+                    "oversized-1", "strike", "MANUAL", caster.id(),
+                    List.of(first.id(), second.id()), ORIGIN, Map.of()));
+            assertEquals(Status.SUCCESS, reused.status(), reused::message);
+            assertEquals(2, reused.targetsSelected());
+            assertEquals(List.of("damage:one:1.0", "damage:two:1.0"), fixture.env.calls());
+        }
+    }
+
+    @Test
+    void targetSelectorAndChainRemainConsistentWithinLimit() throws Exception {
+        SkillLimits limits = new SkillLimits(8, 64, 2, 128, 1200L);
+        try (SkillTestFixture fixture = SkillTestFixture.create(tempDir, limits, new Random(1L))) {
+            FakeTarget first = new FakeTarget("one", false, true,
+                    new SkillLocation("world", 1.0, 64.0, 0.0, 0.0f, 0.0f));
+            FakeTarget second = new FakeTarget("two", false, true,
+                    new SkillLocation("world", 2.0, 64.0, 0.0, 0.0f, 0.0f));
+            FakeTarget third = new FakeTarget("three", false, true,
+                    new SkillLocation("world", 3.0, 64.0, 0.0, 0.0f, 0.0f));
+            fixture.env.add(first);
+            fixture.env.add(second);
+            fixture.env.add(third);
+            load(fixture, """
+                    schema-version: 1
+                    skills:
+                      parent-target:
+                        trigger: MANUAL
+                        target: TARGET
+                        actions:
+                          - type: DAMAGE
+                            amount: 2
+                          - type: CHAIN
+                            skill: child-target
+                      parent-nearby:
+                        trigger: MANUAL
+                        target: NEARBY_ENTITIES
+                        target-options:
+                          radius: 10
+                          limit: 2
+                        actions:
+                          - type: DAMAGE
+                            amount: 1
+                          - type: CHAIN
+                            skill: child-target
+                      child-target:
+                        trigger: MANUAL
+                        target: TARGET
+                        actions:
+                          - type: HEAL
+                            amount: 1
+                    """);
+
+            SkillExecutionResult fromTarget = fixture.invoke(
+                    new SkillInvocation("parent-target", null, List.of(first.id(), second.id()), ORIGIN));
+            assertEquals(Status.SUCCESS, fromTarget.status(), fromTarget::message);
+            assertEquals(2, fromTarget.targetsSelected());
+            assertEquals(3, fromTarget.actionsExecuted());
+            assertEquals(1, fromTarget.chainDepth());
+            assertEquals(List.of(
+                    "damage:one:2.0",
+                    "damage:two:2.0",
+                    "heal:one:1.0",
+                    "heal:two:1.0"), fixture.env.calls());
+
+            fixture.env.clearCalls();
+            SkillExecutionResult fromNearby = fixture.invoke(
+                    new SkillInvocation("parent-nearby", null, List.of(), ORIGIN));
+            assertEquals(Status.SUCCESS, fromNearby.status(), fromNearby::message);
+            assertEquals(2, fromNearby.targetsSelected());
+            assertEquals(3, fromNearby.actionsExecuted());
+            assertEquals(1, fromNearby.chainDepth());
+            assertEquals(List.of(
+                    "damage:one:1.0",
+                    "damage:two:1.0",
+                    "heal:one:1.0",
+                    "heal:two:1.0"), fixture.env.calls());
+        }
+    }
+
+    @Test
     void actionFailureStopsExecutionAndReportsFailure() throws Exception {
         try (SkillTestFixture fixture = SkillTestFixture.create(tempDir)) {
             FakeTarget player = new FakeTarget("alice", true, true, ORIGIN);

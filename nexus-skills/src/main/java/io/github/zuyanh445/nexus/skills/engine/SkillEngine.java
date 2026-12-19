@@ -291,6 +291,14 @@ public final class SkillEngine implements SkillsApi, AutoCloseable {
             }
         }
 
+        int maxTargets = limits.maxTargetsPerSelector();
+        List<UUID> requestedTargets = invocation.targetIds();
+        if (requestedTargets.size() > maxTargets) {
+            finish(state, Status.FAILED, "Explicit target limit exceeded (maximum "
+                    + maxTargets + " targets per invocation, got " + requestedTargets.size() + ")");
+            return;
+        }
+
         SkillTarget caster = null;
         if (invocation.casterId() != null) {
             try {
@@ -303,7 +311,7 @@ public final class SkillEngine implements SkillsApi, AutoCloseable {
 
         List<SkillTarget> explicitTargets = new ArrayList<>();
         Set<UUID> seenTargets = new HashSet<>();
-        for (UUID targetId : invocation.targetIds()) {
+        for (UUID targetId : requestedTargets) {
             try {
                 SkillTarget target = environment.findTarget(targetId).orElse(null);
                 if (target != null && target.isValid() && seenTargets.add(targetId)) {

@@ -32,7 +32,7 @@ For a top-level invocation:
 1. Check engine state; schedule work on the Paper server thread if invoked from another thread.
 2. Look up the loaded skill and validate that the requested trigger is registered and matches the skill's trigger.
 3. Check cooldown for `skillId|casterUuid` (or `skillId|-` when the caster is null). Cooldown is checked before caster/target resolution.
-4. Resolve optional caster and explicit target UUIDs; invalid or missing entities are ignored. Resolve execution location from the invocation, or from the caster when omitted.
+4. Check `invocation.targetIds().size()` against `limits.maxTargetsPerSelector()` (default `32`) before resolving the caster or any target UUID. Oversized lists fail immediately with `FAILED` and perform zero entity lookups. For valid lists, resolve optional caster and explicit target UUIDs, ignore invalid or missing entities, and de-duplicate UUIDs. Resolve execution location from the invocation, or from the caster when omitted.
 5. Run the skill's target selector, keep valid targets, de-duplicate by UUID and cap to `maxTargetsPerSelector`.
 6. Evaluate all conditions in order (logical AND). No conditions means the skill runs.
 7. Set the cooldown (when configured) and run actions sequentially. If an action throws, execution stops with `FAILED`.
@@ -76,17 +76,36 @@ SkillInvocation invocation = new SkillInvocation(
         new SkillLocation("world", 0, 64, 0, 0f, 0f), // optional; derived from caster when null
         Map.of("power", 5));              // restricted scalar variables for extensions
 
-SkillExecutionResult result = skills.invoke(invocation).get(5, TimeUnit.SECONDS);
-if (result.status() == SkillExecutionResult.Status.FAILED) {
-    // log result.message()
-}
+skills.invoke(invocation).whenComplete((result, error) -> {
+    if (error != null) {
+        // log unexpected failure (engine closed, duplicate execution ID, or scheduler rejection)
+        return;
+    }
+    if (result.status() == SkillExecutionResult.Status.FAILED) {
+        // log result.message()
+        return;
+    }
+    // schedule any Paper/Bukkit follow-up work on the server thread if needed
+});
 
 boolean cancelled = skills.cancelExecution("cast-1");
-SkillLoadResult reload = skills.reload().get(5, TimeUnit.SECONDS);
+
+skills.reload().whenComplete((reload, error) -> {
+    if (error != null) {
+        // log reload failure
+        return;
+    }
+    if (!reload.success()) {
+        // log reload.errors(); previous catalog stays active
+    }
+});
 ```
 
 Notes:
-- `invoke` and `reload` return `CompletableFuture`. `invoke` may be called from any thread; world/entity/player operations always run on the Paper server thread. Do not block the server thread waiting for a delayed execution.
+- `invoke` and `reload` return `CompletableFuture`. `invoke` may be called from any thread; world/entity/player operations always run on the Paper server thread.
+- Do not block the Paper server thread waiting on `invoke` or `reload` (do not call `.get()` or `.join()` on the server thread). Delayed executions (`DELAY`) depend on the Paper scheduler continuing to tick, so blocking the server thread can stall or deadlock the execution until a timeout expires (or indefinitely without one).
+- Completion callbacks (`whenComplete`, `thenAccept`, etc.) may run on whichever thread completes the future (for example the Paper server thread for scheduled executions, the `NexusSkills-Loader` background worker for `reload()`, or the caller's thread when already completed). Schedule any Paper/Bukkit world, entity or player work onto the server thread (for example via `Bukkit.getScheduler().runTask(...)`) when not already on it, and guard against the calling plugin having been disabled.
+- `SkillInvocation.targetIds()` accepts at most `skills.limits().maxTargetsPerSelector()` entries (default `32`). The engine checks the raw list size before resolving the caster or any target UUID and rejects oversized lists with `Status.FAILED` and zero entity lookups; valid lists ignore missing/invalid entities and de-duplicate UUIDs.
 - `invoke` completes exceptionally with `IllegalStateException` when the engine is closed/not running, when the execution ID is already active, or when the server scheduler rejects the task.
 - `cancelExecution` returns `true` when the execution was active and cancellation was accepted; it cancels pending delayed work.
 - `SkillsApi.limits()`, `skills()`, `skill(id)`, and all registries are thread-safe. `skills()` returns an immutable snapshot.
@@ -162,7 +181,7 @@ The engine always filters invalid targets, de-duplicates by UUID and caps the re
 | Type | `target-options` | Behavior |
 |---|---|---|
 | `SELF` | none | The resolved caster, or empty when there is no valid caster. |
-| `TARGET` | none | Explicit invocation target UUIDs that resolve to valid entities, in invocation order. |
+| `TARGET` | none | Explicit invocation target UUIDs that resolve to valid entities, in invocation order (raw invocation list size is limited to `maxTargetsPerSelector` before entity resolution). |
 | `NEARBY_ENTITIES` | `radius` required `0.5..64`; `limit` optional integer, default `min(10, maxTargetsPerSelector)`, range `1..maxTargetsPerSelector` | Entities in the radius box around the execution location, excluding the caster, sorted by distance then UUID, capped to `limit`. |
 | `PLAYERS_NEARBY` | same as `NEARBY_ENTITIES` | Same search restricted to players. |
 
@@ -190,7 +209,7 @@ Default limits are immutable `SkillLimits.defaults()` values used by `NexusSkill
 |---|---|---|
 | Maximum chain depth | `8` | Runtime; `CHAIN` fails when depth below the top-level skill exceeds the limit. |
 | Maximum actions per execution | `64` | Parser rejects longer action lists; runtime counts normal, `DELAY` and `CHAIN` actions across the whole execution and chain, including delayed continuations. |
-| Maximum targets per selector | `32` | Selector `limit` and parser bound; engine caps and de-duplicates selector output. |
+| Maximum targets per selector | `32` | Explicit `SkillInvocation.targetIds()` raw count is checked before resolving the caster or any UUID (oversized lists fail with `FAILED`); selector `limit` and parser bound; engine caps and de-duplicates selector output. |
 | Maximum pending delayed tasks | `128` | Engine-wide count of pending delayed continuations; exceeding it fails the execution. |
 | Maximum delay duration | `1200` ticks | Parser rejects larger `DELAY.ticks`; maximum also bounded by `SkillLimits.maxDelayTicks()` when the engine is constructed. |
 

@@ -11,12 +11,14 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /** Recording fake Paper environment for engine tests. */
 public final class FakeEnvironment implements SkillEnvironment {
 
     private final Map<UUID, FakeTarget> targets = new ConcurrentHashMap<>();
     private final List<String> calls = Collections.synchronizedList(new ArrayList<>());
+    private final AtomicInteger findTargetCalls = new AtomicInteger();
 
     public void add(FakeTarget target) {
         targets.put(target.id(), target);
@@ -36,8 +38,17 @@ public final class FakeEnvironment implements SkillEnvironment {
         calls.clear();
     }
 
+    public int findTargetCalls() {
+        return findTargetCalls.get();
+    }
+
+    public void clearFindTargetCalls() {
+        findTargetCalls.set(0);
+    }
+
     @Override
     public Optional<SkillTarget> findTarget(UUID id) {
+        findTargetCalls.incrementAndGet();
         FakeTarget target = targets.get(id);
         if (target == null || !target.isValid()) {
             return Optional.empty();

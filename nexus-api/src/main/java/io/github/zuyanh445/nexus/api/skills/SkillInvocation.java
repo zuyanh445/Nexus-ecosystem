@@ -12,16 +12,22 @@ import java.util.regex.Pattern;
  * Immutable request to execute a skill through {@link SkillsApi#invoke}.
  *
  * <p>Entities are referenced by UUID and resolved on the server thread when the
- * execution starts. Missing or invalid entities are ignored, which makes
- * delayed execution safe when a target logs out or dies. Variables are limited
- * to plain scalar values: string, boolean, integer, long, double or float.</p>
+ * execution starts. The engine checks {@code targetIds().size()} against
+ * {@link SkillLimits#maxTargetsPerSelector()} before resolving the caster or
+ * any target UUID; oversized lists fail with
+ * {@link SkillExecutionResult.Status#FAILED} without partial resolution. For
+ * valid lists, missing or invalid entities are ignored and duplicate UUIDs are
+ * deduplicated, which makes delayed execution safe when a target logs out or
+ * dies. Variables are limited to plain scalar values: string, boolean, integer,
+ * long, double or float.</p>
  *
  * @param executionId optional caller-supplied execution ID for cancellation;
  *     the engine generates a UUID when null
  * @param skillId ID of the skill to run
  * @param trigger trigger name the skill must be registered for
  * @param casterId optional caster entity UUID
- * @param targetIds explicit target entity UUIDs for the TARGET selector
+ * @param targetIds explicit target entity UUIDs for the TARGET selector; raw
+ *     list size must not exceed {@link SkillLimits#maxTargetsPerSelector()}
  * @param location optional execution location; derived from the caster when null
  * @param variables immutable restricted variables visible to extensions
  */

@@ -9,7 +9,8 @@ package io.github.zuyanh445.nexus.api.skills;
  *
  * @param maxChainDepth maximum CHAIN depth below the top-level skill
  * @param maxActionsPerExecution maximum actions executed across one invocation
- * @param maxTargetsPerSelector maximum targets a selector may return
+ * @param maxTargetsPerSelector maximum targets a selector may return and
+ *     maximum explicit target UUIDs accepted per invocation
  * @param maxPendingDelayedTasks maximum delayed continuations waiting at once
  * @param maxDelayTicks maximum ticks for a single DELAY action
  */
