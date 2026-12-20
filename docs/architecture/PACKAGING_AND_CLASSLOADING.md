@@ -1,6 +1,6 @@
 # Packaging and Classloading Contract
 
-**Status: Implemented and staging-verified for M0 NexusCore and M1 NexusSkills packaging and cross-plugin module loading.**
+**Status: Implemented and staging-verified for M0 NexusCore, M1 NexusSkills and M2.1 NexusCombat packaging and cross-plugin module loading.**
 
 ## Decision
 
@@ -22,9 +22,17 @@ In M1, NexusSkills is the first gameplay module JAR:
 - It contains no `io.github.zuyanh445.nexus.api` classes, no Paper/Bukkit classes and no SLF4J classes.
 - Its `paper-plugin.yml` declares the required `NexusCore` server dependency with `load: BEFORE` and `join-classpath: true`; its `nexus-module.yml` declares `id: nexus-skills`, API range `>=0.1.0 <0.2.0` and required `nexus-core`.
 
+In M2.1, NexusCombat is the second gameplay module JAR:
+
+- `nexus-combat-0.1.0-SNAPSHOT.jar` is a separate deployable Paper plugin. It compiles against `nexus-api` and Paper API as `compileOnly` and has no Gradle dependency on `nexus-core`, `nexus-skills` or NexusMobs.
+- It bundles its engine, registries, YAML loader, Paper adapter and SnakeYAML Engine 3.2 relocated to `io.github.zuyanh445.nexus.combat.libs.snakeyaml.engine`.
+- It contains no `io.github.zuyanh445.nexus.api` classes, no Paper/Bukkit classes, no SLF4J classes and no unrelocated `org/snakeyaml/` classes.
+- Its `paper-plugin.yml` declares the required `NexusCore` server dependency with `load: BEFORE` and `join-classpath: true`; its `nexus-module.yml` declares `id: nexus-combat`, API range `>=0.1.0 <0.2.0` and required `nexus-core`.
+- It registers `CombatApi` under `nexus:combat` through NexusCore's service registry and unregisters it during disable. It works without MythicMobs/MMOItems and without other gameplay modules.
+
 ## Gameplay modules
 
-A gameplay module (NexusSkills in M1, and future modules) is a separate Paper plugin JAR. It must:
+A gameplay module (NexusSkills in M1, NexusCombat in M2.1, and future modules) is a separate Paper plugin JAR. It must:
 
 1. Compile against `nexus-api` as `compileOnly`. It must not shade, relocate or copy any `io.github.zuyanh445.nexus.api` class into its JAR.
 2. Use `paper-plugin.yml` and declare NexusCore as a required server dependency:
@@ -68,11 +76,13 @@ service is available and must not keep it after NexusCore disables.
 
 NexusSkills registers its public `SkillsApi` implementation in the NexusCore
 service registry under `SkillsApi.SERVICE_KEY` (`nexus:skills`) during enable and
-removes it during disable. Consumers load it with:
+removes it during disable. NexusCombat does the same for `CombatApi.SERVICE_KEY`
+(`nexus:combat`). Consumers load them with:
 
 ```java
 NexusApi api = Bukkit.getServicesManager().load(NexusApi.class);
 SkillsApi skills = api.services().require(SkillsApi.SERVICE_KEY);
+CombatApi combat = api.services().require(CombatApi.SERVICE_KEY);
 ```
 
 ## Rejected alternatives
@@ -98,5 +108,15 @@ Paper's documentation marks Paper plugins as experimental. The local Paper
 registration, startup and clean shutdown work for NexusCore, and that
 NexusSkills loads, executes skills and disables cleanly with NexusCore.
 NexusCore's runtime module metadata loader still validates only the bundled
-NexusCore descriptor; the NexusSkills `nexus-module.yml` is packaged and was
-validated offline with the metadata parser, not dynamically loaded by Core.
+NexusCore descriptor; the NexusSkills and NexusCombat `nexus-module.yml` files are
+packaged and were validated offline with the metadata parser, not dynamically
+loaded by Core.
+
+M2.1 verified NexusCombat on the same disposable local Paper 26.3 build 277
+staging setup with NexusCore and a temporary external probe plugin: the probe
+resolved `NexusApi` and `CombatApi` (API class origin `nexus-core-0.1.0-SNAPSHOT.jar`
+via `join-classpath`), resolved `nexus:combat`, applied real damage, observed
+listener modification/cancellation, failed and recovered profile reloads, and
+confirmed the service was removed after NexusCombat disabled. NexusCombat loaded
+with no Paper/Bukkit API bundled in its JAR; see
+[NEXUS_COMBAT.md](../modules/NEXUS_COMBAT.md) for results.

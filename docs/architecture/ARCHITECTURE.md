@@ -1,6 +1,6 @@
 # Architecture
 
-**Status: Approved target design; M0 foundation and M1 NexusSkills implemented.**
+**Status: Approved target design; M0 foundation, M1 NexusSkills and M2.1 NexusCombat implemented.**
 
 ## Layers
 1. nexus-api: public interfaces and shared domain contracts.
@@ -12,7 +12,7 @@
 
 Each deployable module is a separate JAR and follows Paper's normal plugin lifecycle. NexusCore is a required dependency for Nexus gameplay modules. Do not build a custom loader that bypasses Paper or force-enables/disables plugins.
 
-M0 implements the four foundation Gradle projects; `nexus-core` is the deployable core plugin JAR and `nexus-paper` is a library. M1 adds the fifth Gradle project, `nexus-skills`, as a separate deployable Paper plugin JAR with Paper-free public contracts in `nexus-api` and Paper adapters inside `nexus-skills`. The exact Paper plugin dependency and classloading contract is in [PACKAGING_AND_CLASSLOADING.md](PACKAGING_AND_CLASSLOADING.md). Other gameplay modules are planned for later milestones.
+M0 implements the four foundation Gradle projects; `nexus-core` is the deployable core plugin JAR and `nexus-paper` is a library. M1 adds the fifth Gradle project, `nexus-skills`, as a separate deployable Paper plugin JAR with Paper-free public contracts in `nexus-api` and Paper adapters inside `nexus-skills`. M2.1 adds `nexus-combat` as a separate deployable Paper plugin JAR with Paper-free combat contracts in `nexus-api` and Paper adapters inside `nexus-combat`; `NEXUS_CUSTOM` mitigation is calculation-only and `apply()` rejects it. The exact Paper plugin dependency and classloading contract is in [PACKAGING_AND_CLASSLOADING.md](PACKAGING_AND_CLASSLOADING.md). NexusMobs and other gameplay modules are planned for later milestones.
 
 Modules declare stable IDs, versions, compatible Nexus API ranges and required/optional dependencies. Use public service interfaces and typed events. Avoid circular dependencies and private implementation access.
 
@@ -21,5 +21,7 @@ Database/blocking file I/O runs asynchronously. World/entity operations use the 
 Reload parses and validates candidate configuration first, then publishes it. On failure retain last-known-good state. Config reload is not plugin reload; report restart-required changes.
 
 Skill execution is declarative and bounded. Never evaluate arbitrary code from YAML. Limit recursion, chain depth, action/target counts, delayed tasks and execution time. M1 implements this in NexusSkills: strict YAML parsing into typed actions/conditions/selectors, Paper-free execution abstractions with Paper adapters, server-thread scheduling, pending delayed task tracking, chain path recursion checks and cancellation on explicit request or module shutdown. See [NEXUS_SKILLS.md](../modules/NEXUS_SKILLS.md).
+
+Combat calculation is pure, deterministic and Paper-free; damage application is asynchronous through Paper's schedulers and reports calculated, event-adjusted and measured health outcomes separately. M2.1 implements this in NexusCombat with strict versioned YAML profiles, atomic reload, bounded registries/queues/executors and immutable observation events. See [NEXUS_COMBAT.md](../modules/NEXUS_COMBAT.md).
 
 Use semantic versioning. Breaking changes may occur during 0.x but must be documented. Stable 1.x public API breaks require a major version and migration guide.

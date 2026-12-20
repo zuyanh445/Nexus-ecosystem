@@ -1,6 +1,6 @@
 # Lifecycle
 
-**Status: Approved requirements; M0 NexusCore and M1 NexusSkills lifecycles implemented.**
+**Status: Approved requirements; M0 NexusCore, M1 NexusSkills and M2.1 NexusCombat lifecycles implemented.**
 
 NexusCore and every module JAR follow Paper's documented plugin lifecycle. Do not instantiate, force-enable or force-disable other Paper plugins.
 
@@ -19,6 +19,15 @@ NexusCore and every module JAR follow Paper's documented plugin lifecycle. Do no
 4. Loading runs on the bounded `NexusSkills-Loader` worker. The initial result logs the loaded skill count or validation errors. A failed initial load leaves the catalog empty; a failed later reload keeps the previous catalog.
 5. On `onDisable`, `SkillsModule.close()` closes the service registration first, then closes the engine: new invocations/reloads are rejected, active executions and pending delayed handles are cancelled, the loader executor closes with a bounded wait, the catalog and cooldowns are cleared, and registries are closed. Close is idempotent and logs `NexusSkills disabled.`.
 6. M1 registers no commands, permissions, listeners or standalone scheduled tasks; all scheduled work belongs to engine executions and is cancelled on shutdown.
+
+## M2.1 NexusCombat lifecycle
+1. Paper loads NexusCombat from `paper-plugin.yml` after NexusCore (`load: BEFORE`, required, `join-classpath: true`) and calls `onEnable` on the server thread.
+2. `onEnable` loads `NexusApi` from Paper's `ServicesManager`. If it is unavailable, NexusCombat logs an error and disables itself through Paper's plugin manager.
+3. NexusCombat creates `PaperCombatTargetAdapter` (registers its `EntityDamageEvent` monitor listener), creates `CombatEngine` with `CombatLimits.defaults()` and calls `CombatModule.start()`. Start registers `CombatApi` under `nexus:combat` and begins asynchronous initial loading of `plugins/NexusCombat/profiles`. Start is idempotent; a registration or start failure closes partial state and disables the plugin.
+4. Loading runs on the bounded `NexusCombat-Profiles` worker. Results log the loaded profile count or validation errors. A failed initial load keeps only `nexus:default`; a failed later reload keeps the previous snapshot.
+5. Snapshots are immutable; for each `apply`, the adapter resolves the target on the global-region scheduler, runs damage on the target's entity scheduler and completes the pending future with a truthful `DamageResult`. Pending capacity exhaustion fails explicitly without queueing work.
+6. On `onDisable`, `CombatModule.close()` closes the service registration first, then closes the engine: new calculations/applications/registrations fail, pending applications have handles cancelled and futures completed `FAILED` (`NexusCombat is disabled`), the adapter cancels active tasks and unregisters its listener, the profile executor closes with a bounded 1-second wait, and custom registries/profiles are cleared. Close is idempotent and logs `NexusCombat disabled.`.
+7. M2.1 registers no commands, permissions, standalone scheduled tasks or database resources.
 
 ## Conceptual module states for later milestones
 discovered → metadata validated → dependencies checked → initialized → enabled → active → disabling → disabled/failed. Exact implementation must respect Paper lifecycle.

@@ -1,0 +1,15 @@
+schema-version: 1
+id: nexus:armored_target
+
+armor: 20.0
+
+resistances:
+  physical: 0.0
+  fire: 0.15
+  ice: 0.10
+  lightning: 0.0
+  poison: 0.25
+  arcane: 0.05
+
+limits:
+  max-damage: 100000.0
