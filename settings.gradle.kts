@@ -21,4 +21,5 @@ include(
     "nexus-paper",
     "nexus-core",
     "nexus-skills",
+    "nexus-combat",
 )
