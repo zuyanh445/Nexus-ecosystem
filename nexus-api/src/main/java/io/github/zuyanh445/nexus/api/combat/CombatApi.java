@@ -1,0 +1,125 @@
+package io.github.zuyanh445.nexus.api.combat;
+
+import io.github.zuyanh445.nexus.api.ServiceKey;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+
+/**
+ * Public Paper-free NexusCombat service.
+ *
+ * <p>Calculation is pure, deterministic and safe to call from any thread.
+ * Application is asynchronous: entity lookup, entity checks and damage
+ * application run through Paper's schedulers. Callers must never block the
+ * Paper server or entity thread waiting for the returned future.</p>
+ *
+ * <p>All request, profile, calculation and result values are immutable and
+ * contain no live Bukkit or Paper objects. Extensions register through
+ * bounded, closeable handles and must be removed during their owner's
+ * shutdown.</p>
+ */
+public interface CombatApi {
+
+    /** Service key under which NexusCombat registers this service. */
+    ServiceKey<CombatApi> SERVICE_KEY = ServiceKey.of("nexus", "combat", CombatApi.class);
+
+    /**
+     * Calculates damage without touching Paper.
+     *
+     * <p>The calculation uses an immutable snapshot of the active damage type,
+     * modifier and profile registries. Invalid or unsupported input returns a
+     * rejected {@link DamageCalculation}; modifier failures and invalid
+     * modifier output also return a rejected calculation and never propagate
+     * invalid arithmetic.</p>
+     *
+     * <p>Publishes an immutable {@link DamageCalculationEvent} synchronously on
+     * the caller's thread when the engine is running.</p>
+     *
+     * @throws NullPointerException if {@code request} is null
+     */
+    DamageCalculation calculate(DamageRequest request);
+
+    /**
+     * Applies damage asynchronously through Paper's damage event pipeline.
+     *
+     * <p>The returned future completes with a {@link DamageResult} for all
+     * domain outcomes, including validation failure, unavailable targets,
+     * Paper event cancellation, pending capacity exhaustion and plugin
+     * shutdown. The future completes exceptionally with
+     * {@link IllegalStateException} only when the engine is disabled or a
+     * modifier tries to submit recursive damage.</p>
+     *
+     * <p>Publishes a {@link DamageCalculationEvent} and a
+     * {@link DamageAppliedEvent} as described in the module documentation.
+     * Application uses Paper's normal damage path, so vanilla armor, potion
+     * effects, invulnerability and other listeners may still change or cancel
+     * the result.</p>
+     *
+     * @throws NullPointerException if {@code request} is null
+     */
+    CompletableFuture<DamageResult> apply(DamageRequest request);
+
+    /**
+     * Returns an immutable snapshot of supported built-in and registered
+     * custom damage types in stable order.
+     */
+    List<DamageType> damageTypes();
+
+    /**
+     * Returns an immutable snapshot of active profiles keyed by profile ID.
+     * The built-in {@code nexus:default} profile is always included.
+     */
+    Map<String, DamageProfile> profiles();
+
+    /**
+     * Looks up an active profile by ID.
+     *
+     * @return the immutable profile, or empty when the ID is null or unknown
+     */
+    Optional<DamageProfile> profile(String id);
+
+    /**
+     * Registers a custom damage type.
+     *
+     * <p>Built-in IDs and already registered IDs are rejected. Registration
+     * fails after the engine closes or when the type limit is reached.</p>
+     *
+     * @return a closeable handle that removes only this registration
+     * @throws NullPointerException if {@code type} is null
+     * @throws IllegalStateException if the engine is closed, the ID is a
+     *     duplicate, or the registration limit is reached
+     */
+    CombatRegistration registerDamageType(DamageType type);
+
+    /**
+     * Registers a bounded modifier.
+     *
+     * <p>Duplicate modifier IDs, ambiguous scopes, invalid values,
+     * registrations after close and registrations beyond the modifier limit
+     * are rejected. The handle removes only this registration.</p>
+     *
+     * @return a closeable handle that removes only this registration
+     * @throws NullPointerException if {@code modifier} is null
+     * @throws IllegalArgumentException if the modifier references an
+     *     unregistered damage type scope
+     * @throws IllegalStateException if the engine is closed, the ID is a
+     *     duplicate, or the registration limit is reached
+     */
+    CombatRegistration registerModifier(DamageModifier modifier);
+
+    /**
+     * Reloads combat profiles asynchronously from the profiles directory.
+     *
+     * <p>Profiles are parsed and validated on a bounded background executor.
+     * A successful reload publishes a new immutable snapshot atomically. A
+     * failed reload keeps the last-known-good snapshot and reports errors.</p>
+     *
+     * @return a future completed with the reload outcome, or completed
+     *     exceptionally with {@link IllegalStateException} when the engine is
+     *     disabled or not started, or with
+     *     {@link java.util.concurrent.RejectedExecutionException} when the
+     *     reload queue is full
+     */
+    CompletableFuture<ProfileReloadResult> reloadProfiles();
+}
