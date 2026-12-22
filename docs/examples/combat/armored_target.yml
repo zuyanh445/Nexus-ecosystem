@@ -13,3 +13,9 @@ resistances:
 
 limits:
   max-damage: 100000.0
+
+# Optional; when absent, critical strikes are disabled.
+critical:
+  enabled: true
+  chance: 0.25
+  multiplier: 1.5
