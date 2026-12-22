@@ -1,5 +1,6 @@
 package io.github.zuyanh445.nexus.combat.config;
 
+import io.github.zuyanh445.nexus.api.combat.CriticalStrike;
 import io.github.zuyanh445.nexus.api.combat.DamageLimits;
 import io.github.zuyanh445.nexus.api.combat.DamageProfile;
 import io.github.zuyanh445.nexus.api.combat.DamageType;
@@ -41,8 +42,9 @@ public final class CombatProfileLoader {
     public static final int MAX_REPORTED_ERRORS = 32;
 
     private static final Set<String> ROOT_FIELDS =
-            Set.of("schema-version", "id", "armor", "resistances", "limits");
+            Set.of("schema-version", "id", "armor", "resistances", "limits", "critical");
     private static final Set<String> LIMIT_FIELDS = Set.of("max-damage", "type-caps");
+    private static final Set<String> CRITICAL_FIELDS = Set.of("enabled", "chance", "multiplier");
     private static final Pattern PROFILE_ID =
             Pattern.compile("[a-z][a-z0-9_.-]{0,63}:[a-z][a-z0-9_./-]{0,127}");
     private static final Map<String, DamageType> BUILT_IN_KEYS = Map.of(
@@ -228,15 +230,80 @@ public final class CombatProfileLoader {
         }
 
         DamageLimits profileLimits = parseLimits(rawRoot, fileName, supportedById, errors);
+        CriticalStrike critical = parseCritical(rawRoot, fileName, errors);
 
         copyErrors(errors, outErrors);
-        if (!errors.isEmpty() || profileId == null || profileLimits == null) {
+        if (!errors.isEmpty() || profileId == null || profileLimits == null || critical == null) {
             return null;
         }
         try {
-            return new DamageProfile(profileId, armor, resistances, profileLimits);
+            return new DamageProfile(profileId, armor, resistances, profileLimits, critical);
         } catch (IllegalArgumentException error) {
             addError(outErrors, formatError(fileName, "profile", safeMessage(error)));
+            return null;
+        }
+    }
+
+    private CriticalStrike parseCritical(
+            Map<?, ?> rawRoot, String fileName, List<String> errors) {
+        if (!rawRoot.containsKey("critical")) {
+            return CriticalStrike.DISABLED;
+        }
+        Object rawCritical = rawRoot.get("critical");
+        if (!(rawCritical instanceof Map<?, ?> criticalMap)) {
+            addError(errors, formatError(fileName, "critical", "must be a mapping"));
+            return null;
+        }
+        int errorCountBefore = errors.size();
+        checkStringKeys(criticalMap, fileName, "critical", errors);
+        checkUnknownFields(criticalMap, CRITICAL_FIELDS, fileName, "critical", errors);
+        Boolean enabled = null;
+        if (!criticalMap.containsKey("enabled")) {
+            addError(errors, formatError(fileName, "critical.enabled", "required field is missing"));
+        } else {
+            Object rawEnabled = criticalMap.get("enabled");
+            if (!(rawEnabled instanceof Boolean value)) {
+                addError(errors, formatError(fileName, "critical.enabled", "must be a boolean"));
+            } else {
+                enabled = value;
+            }
+        }
+        double chance = 0.0;
+        if (criticalMap.containsKey("chance")) {
+            Double value = readNumber(
+                    criticalMap, "chance", fileName, "critical.chance", errors);
+            if (value != null) {
+                if (value < CriticalStrike.MIN_CHANCE || value > CriticalStrike.MAX_CHANCE) {
+                    addError(errors, formatError(fileName, "critical.chance",
+                            "must be between " + CriticalStrike.MIN_CHANCE + " and "
+                                    + CriticalStrike.MAX_CHANCE));
+                } else {
+                    chance = value;
+                }
+            }
+        }
+        double multiplier = 1.0;
+        if (criticalMap.containsKey("multiplier")) {
+            Double value = readNumber(
+                    criticalMap, "multiplier", fileName, "critical.multiplier", errors);
+            if (value != null) {
+                if (value < CriticalStrike.MIN_MULTIPLIER
+                        || value > CriticalStrike.MAX_MULTIPLIER) {
+                    addError(errors, formatError(fileName, "critical.multiplier",
+                            "must be between " + CriticalStrike.MIN_MULTIPLIER + " and "
+                                    + CriticalStrike.MAX_MULTIPLIER));
+                } else {
+                    multiplier = value;
+                }
+            }
+        }
+        if (errors.size() != errorCountBefore || enabled == null) {
+            return null;
+        }
+        try {
+            return new CriticalStrike(enabled, chance, multiplier);
+        } catch (IllegalArgumentException error) {
+            addError(errors, formatError(fileName, "critical", safeMessage(error)));
             return null;
         }
     }

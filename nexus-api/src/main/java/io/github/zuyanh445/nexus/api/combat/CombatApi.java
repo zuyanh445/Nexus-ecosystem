@@ -31,7 +31,12 @@ public interface CombatApi {
      * modifier and profile registries. Invalid or unsupported input returns a
      * rejected {@link DamageCalculation}; modifier failures and invalid
      * modifier output also return a rejected calculation and never propagate
-     * invalid arithmetic.</p>
+     * invalid arithmetic. Configured critical strikes use a deterministic roll
+     * derived from the immutable request, so identical requests and snapshots
+     * produce identical results. Penetration reduces only profile armor and
+     * resistance during {@link DamageMitigationMode#NEXUS_CUSTOM} calculation.
+     * Critical calculation runs after additive and multiplicative modifiers
+     * and before mitigation, penetration and caps.</p>
      *
      * <p>Publishes an immutable {@link DamageCalculationEvent} synchronously on
      * the caller's thread when the engine is running.</p>

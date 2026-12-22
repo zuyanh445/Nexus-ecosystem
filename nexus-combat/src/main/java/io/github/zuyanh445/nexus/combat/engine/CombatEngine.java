@@ -4,6 +4,8 @@ import io.github.zuyanh445.nexus.api.EventBus;
 import io.github.zuyanh445.nexus.api.NexusEvent;
 import io.github.zuyanh445.nexus.api.combat.CombatApi;
 import io.github.zuyanh445.nexus.api.combat.CombatRegistration;
+import io.github.zuyanh445.nexus.api.combat.CriticalStrike;
+import io.github.zuyanh445.nexus.api.combat.CriticalStrikeResult;
 import io.github.zuyanh445.nexus.api.combat.DamageAppliedEvent;
 import io.github.zuyanh445.nexus.api.combat.DamageCalculation;
 import io.github.zuyanh445.nexus.api.combat.DamageCalculationEvent;
@@ -61,6 +63,7 @@ public final class CombatEngine implements CombatApi, AutoCloseable {
     private final DamageTypeRegistry damageTypes;
     private final ModifierRegistry modifiers;
     private final ProfileStore profiles;
+    private final CriticalRollSource criticalRolls;
     private final CombatProfileLoader profileLoader;
     private final BoundedTaskExecutor profileExecutor;
     private final Object stateLock = new Object();
@@ -76,10 +79,24 @@ public final class CombatEngine implements CombatApi, AutoCloseable {
             Logger logger,
             CombatTargetAdapter adapter,
             CombatLimits limits) {
+        this(events, logger, adapter, limits, new DeterministicCriticalRollSource());
+    }
+
+    /**
+     * Creates an engine with an explicit critical-roll source. Intended for
+     * deterministic tests; production uses the four-argument constructor.
+     */
+    public CombatEngine(
+            EventBus events,
+            Logger logger,
+            CombatTargetAdapter adapter,
+            CombatLimits limits,
+            CriticalRollSource criticalRolls) {
         this.events = Objects.requireNonNull(events, "events");
         this.logger = Objects.requireNonNull(logger, "logger");
         this.adapter = Objects.requireNonNull(adapter, "adapter");
         this.limits = Objects.requireNonNull(limits, "limits");
+        this.criticalRolls = Objects.requireNonNull(criticalRolls, "criticalRolls");
         this.damageTypes = new DamageTypeRegistry(limits.maxDamageTypes());
         this.modifiers = new ModifierRegistry(limits.maxModifiers());
         this.profiles = new ProfileStore();
@@ -341,6 +358,37 @@ public final class CombatEngine implements CombatApi, AutoCloseable {
             }
             double afterMultiplicative = clamp(afterAdditive * multiplicativeFactor);
 
+            // Critical stage: after multiplicative modifiers and before target mitigation/penetration/caps.
+            CriticalStrike criticalConfig = request.critical() != null
+                    ? request.critical()
+                    : profile.critical();
+            CriticalStrikeResult criticalResult;
+            double afterCritical;
+            if (criticalConfig.enabled()) {
+                double roll;
+                try {
+                    roll = criticalRolls.roll(request);
+                } catch (RuntimeException error) {
+                    return DamageCalculation.rejected(request.baseAmount(), boundedReason(
+                            "Critical roll failed: " + message(error)));
+                }
+                if (!Double.isFinite(roll) || roll < 0.0 || roll >= 1.0) {
+                    return DamageCalculation.rejected(request.baseAmount(),
+                            "Critical roll must be finite and in [0, 1)");
+                }
+                boolean criticalTriggered = roll < criticalConfig.chance();
+                afterCritical = criticalTriggered
+                        ? clamp(afterMultiplicative * criticalConfig.multiplier())
+                        : afterMultiplicative;
+                criticalResult = new CriticalStrikeResult(
+                        true, criticalTriggered, criticalConfig.chance(),
+                        criticalConfig.multiplier(), roll);
+            } else {
+                afterCritical = afterMultiplicative;
+                criticalResult = new CriticalStrikeResult(
+                        false, false, criticalConfig.chance(), criticalConfig.multiplier(), null);
+            }
+
             double mitigationFactor = 1.0;
             for (ResolvedModifier item : resolved) {
                 if (item.modifier.operation() == DamageModifier.Operation.MITIGATION) {
@@ -352,17 +400,28 @@ public final class CombatEngine implements CombatApi, AutoCloseable {
             }
 
             double afterMitigation;
+            double effectiveArmor = 0.0;
+            double effectiveResistance = 0.0;
             if (request.damageType().isTrueDamage()) {
-                afterMitigation = afterMultiplicative;
+                // TRUE bypasses all Nexus mitigation and penetration consistently.
+                afterMitigation = afterCritical;
             } else {
                 afterMitigation = switch (request.mitigationMode()) {
-                    case PAPER_VANILLA -> clamp(afterMultiplicative * mitigationFactor);
-                    case BYPASS_CUSTOM_MITIGATION -> afterMultiplicative;
+                    case PAPER_VANILLA -> clamp(afterCritical * mitigationFactor);
+                    case BYPASS_CUSTOM_MITIGATION -> afterCritical;
                     case NEXUS_CUSTOM -> {
-                        double mitigated = clamp(afterMultiplicative * mitigationFactor);
-                        double afterArmor = Math.max(0.0, mitigated - profile.armor());
-                        double afterResistance = afterArmor
-                                * (1.0 - profile.resistance(request.damageType()));
+                        double mitigated = clamp(afterCritical * mitigationFactor);
+                        effectiveArmor = effectiveArmor(
+                                profile.armor(), request.penetration().armorPenetration());
+                        effectiveResistance = effectiveResistance(
+                                profile.resistance(request.damageType()),
+                                request.penetration().resistancePenetration());
+                        double afterArmor = mitigated - effectiveArmor;
+                        if (!Double.isFinite(afterArmor)) {
+                            throw new ArithmeticException("non-finite armor mitigation result");
+                        }
+                        afterArmor = Math.max(0.0, afterArmor);
+                        double afterResistance = afterArmor * (1.0 - effectiveResistance);
                         yield clamp(afterResistance);
                     }
                 };
@@ -376,6 +435,10 @@ public final class CombatEngine implements CombatApi, AutoCloseable {
                     request.baseAmount(),
                     afterAdditive,
                     afterMultiplicative,
+                    afterCritical,
+                    criticalResult,
+                    effectiveArmor,
+                    effectiveResistance,
                     afterMitigation,
                     finalAmount,
                     trace,
@@ -473,6 +536,22 @@ public final class CombatEngine implements CombatApi, AutoCloseable {
             return 0.0;
         }
         return Math.min(value, DamageRequest.MAX_BASE_AMOUNT);
+    }
+
+    private static double effectiveArmor(double armor, double penetration) {
+        double effective = Math.max(0.0, armor - penetration);
+        if (!Double.isFinite(effective)) {
+            throw new ArithmeticException("non-finite effective armor");
+        }
+        return Math.min(effective, DamageProfile.MAX_ARMOR);
+    }
+
+    private static double effectiveResistance(double resistance, double penetration) {
+        double effective = Math.max(0.0, resistance - penetration);
+        if (!Double.isFinite(effective)) {
+            throw new ArithmeticException("non-finite effective resistance");
+        }
+        return Math.min(effective, 1.0);
     }
 
     private static String message(Throwable error) {

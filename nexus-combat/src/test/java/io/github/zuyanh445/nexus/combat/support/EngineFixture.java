@@ -2,6 +2,7 @@ package io.github.zuyanh445.nexus.combat.support;
 
 import io.github.zuyanh445.nexus.combat.engine.CombatEngine;
 import io.github.zuyanh445.nexus.combat.engine.CombatLimits;
+import io.github.zuyanh445.nexus.combat.engine.CriticalRollSource;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -13,13 +14,23 @@ public final class EngineFixture implements AutoCloseable {
     public final CombatEngine engine;
 
     public EngineFixture() {
-        this(CombatLimits.defaults());
+        this(CombatLimits.defaults(), null);
     }
 
     public EngineFixture(CombatLimits limits) {
+        this(limits, null);
+    }
+
+    public EngineFixture(CriticalRollSource rollSource) {
+        this(CombatLimits.defaults(), rollSource);
+    }
+
+    public EngineFixture(CombatLimits limits, CriticalRollSource rollSource) {
         Logger logger = Logger.getAnonymousLogger();
         logger.setLevel(Level.OFF);
-        this.engine = new CombatEngine(events, logger, adapter, limits);
+        this.engine = rollSource == null
+                ? new CombatEngine(events, logger, adapter, limits)
+                : new CombatEngine(events, logger, adapter, limits, rollSource);
     }
 
     @Override
