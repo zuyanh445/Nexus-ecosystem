@@ -1,12 +1,12 @@
 # Module Catalog
 
-**Status: M0 foundation and M1 NexusSkills implemented; other gameplay modules Planned.**
+**Status: M0 foundation, M1 NexusSkills and M2.1 NexusCombat foundation implemented; NexusMobs and other gameplay modules Planned.**
 
 | Module | Responsibility | Priority | Status |
 |---|---|---|---|
 | NexusCore | Lifecycle, services, events, config, storage, registries, diagnostics | P0 | M0 foundation implemented |
 | NexusSkills | Triggers, conditions, targets, actions, cooldowns | P0 | M1 foundation implemented |
-| NexusCombat | Damage pipeline, damage types, mitigation | P1 | Planned |
+| NexusCombat | Damage pipeline, damage types, mitigation | P1 | M2.1 foundation implemented |
 | NexusMobs | Custom mobs, bosses, phases, spawn, AI, drops | P1 | Planned |
 | NexusItems | Items, stats, rarity, abilities, crafting, upgrades | P2 | Planned |
 | NexusEnchant | Custom enchantments | P3 | Planned |

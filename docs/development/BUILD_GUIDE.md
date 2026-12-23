@@ -1,6 +1,6 @@
 # Build Guide
 
-**Status: Implemented for M0 and M1.**
+**Status: Implemented for M0, M1 and M2.1.**
 
 ## Prerequisites
 - Git.
@@ -14,6 +14,7 @@
 - `nexus-paper` — Paper adapter library, not a plugin JAR.
 - `nexus-core` — NexusCore Paper plugin (deployable JAR).
 - `nexus-skills` — NexusSkills M1 Paper plugin (separate deployable JAR).
+- `nexus-combat` — NexusCombat M2.1 Paper plugin (separate deployable JAR).
 
 ## Commands
 Run from the repository root:
@@ -26,6 +27,8 @@ Run from the repository root:
 ./gradlew :nexus-core:shadowJar
 ./gradlew :nexus-skills:test
 ./gradlew :nexus-skills:shadowJar
+./gradlew :nexus-combat:test
+./gradlew :nexus-combat:shadowJar
 ```
 
 `./gradlew build` runs compilation, tests and the shaded plugin JARs. The deployable
@@ -34,6 +37,7 @@ artifacts are:
 ```text
 nexus-core/build/libs/nexus-core-0.1.0-SNAPSHOT.jar
 nexus-skills/build/libs/nexus-skills-0.1.0-SNAPSHOT.jar
+nexus-combat/build/libs/nexus-combat-0.1.0-SNAPSHOT.jar
 ```
 
 The NexusCore shaded JAR contains `nexus-api`, `nexus-common`, `nexus-paper`,
@@ -42,7 +46,10 @@ its engine, registries, YAML loader, Paper adapters and SnakeYAML Engine relocat
 `io.github.zuyanh445.nexus.skills.libs.snakeyaml.engine`. It does not bundle
 `nexus-api` (NexusCore supplies it through `join-classpath`), SQLite JDBC, Paper API,
 Bukkit classes or SLF4J. Paper API is `compileOnly` and is not bundled in either JAR.
-SLF4J API is provided by Paper at runtime and is not bundled.
+SLF4J API is provided by Paper at runtime and is not bundled. The NexusCombat shaded JAR contains
+its engine, registries, YAML loader and Paper adapter with SnakeYAML Engine relocated to
+`io.github.zuyanh445.nexus.combat.libs.snakeyaml.engine`; it does not bundle `nexus-api`,
+Paper/Bukkit, SLF4J or SQLite JDBC.
 
 ## Pinned versions
 - Paper API: `26.3.build.277-stable` (`compileOnly`).
@@ -70,6 +77,14 @@ Use a disposable directory outside the repository and never point it at producti
 8. Run `stop` and check that NexusCore and NexusSkills disable cleanly.
 
 M1 staging additionally used a temporary external probe plugin to invoke skills through `SkillsApi`, execute real Paper actions and test failed reload preservation; results are in [NEXUS_SKILLS.md](../modules/NEXUS_SKILLS.md).
+
+For M2.1 staging checks, put `nexus-combat-0.1.0-SNAPSHOT.jar` and
+`docs/examples/combat/armored_target.yml` under `plugins/NexusCombat/profiles/`
+alongside NexusCore and a temporary external probe plugin. Verify NexusCombat
+enables, loads profiles, registers `nexus:combat`, applies real damage with Paper
+listeners modifying/cancelling events, reports unavailable targets, preserves
+last-known-good profiles on failed reload, removes the service on disable and
+stops cleanly; results are in [NEXUS_COMBAT.md](../modules/NEXUS_COMBAT.md).
 
 ## CI
 `.github/workflows/ci.yml` runs `./gradlew build --no-daemon --console=plain` on
