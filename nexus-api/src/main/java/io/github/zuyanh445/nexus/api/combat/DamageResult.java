@@ -40,7 +40,9 @@ public record DamageResult(
         /** Target was missing, removed, dead or not damageable. */
         TARGET_UNAVAILABLE,
         /** Scheduling, engine capacity or runtime application failure. */
-        FAILED
+        FAILED,
+        /** A registered Nexus pre-application interceptor vetoed the application before any adapter call. */
+        VETOED
     }
 
     public DamageResult {

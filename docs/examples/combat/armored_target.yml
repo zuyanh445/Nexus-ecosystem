@@ -12,7 +12,11 @@ resistances:
   arcane: 0.05
 
 limits:
+  # Lower bounds are optional; 0.0 keeps prior behavior and zero damage possible.
+  min-damage: 0.0
   max-damage: 100000.0
+  type-minimums:
+    fire: 0.0
 
 # Optional; when absent, critical strikes are disabled.
 critical:

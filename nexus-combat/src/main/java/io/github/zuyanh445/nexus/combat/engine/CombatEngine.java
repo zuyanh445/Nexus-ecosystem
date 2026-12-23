@@ -12,11 +12,14 @@ import io.github.zuyanh445.nexus.api.combat.DamageCalculationEvent;
 import io.github.zuyanh445.nexus.api.combat.DamageLimits;
 import io.github.zuyanh445.nexus.api.combat.DamageMitigationMode;
 import io.github.zuyanh445.nexus.api.combat.DamageModifier;
+import io.github.zuyanh445.nexus.api.combat.DamagePreApplicationEvent;
 import io.github.zuyanh445.nexus.api.combat.DamageProfile;
 import io.github.zuyanh445.nexus.api.combat.DamageRequest;
 import io.github.zuyanh445.nexus.api.combat.DamageResult;
 import io.github.zuyanh445.nexus.api.combat.DamageTraceEntry;
 import io.github.zuyanh445.nexus.api.combat.DamageType;
+import io.github.zuyanh445.nexus.api.combat.PreApplicationDecision;
+import io.github.zuyanh445.nexus.api.combat.PreApplicationInterceptor;
 import io.github.zuyanh445.nexus.api.combat.ProfileReloadResult;
 import io.github.zuyanh445.nexus.combat.application.ApplicationOutcome;
 import io.github.zuyanh445.nexus.combat.application.CombatTargetAdapter;
@@ -36,6 +39,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -64,10 +68,13 @@ public final class CombatEngine implements CombatApi, AutoCloseable {
     private final ModifierRegistry modifiers;
     private final ProfileStore profiles;
     private final CriticalRollSource criticalRolls;
+    private final InterceptorRegistry interceptors;
     private final CombatProfileLoader profileLoader;
     private final BoundedTaskExecutor profileExecutor;
     private final Object stateLock = new Object();
     private final ThreadLocal<Boolean> evaluatingModifier = ThreadLocal.withInitial(() -> Boolean.FALSE);
+    private final ThreadLocal<Boolean> decidingPreApplication =
+            ThreadLocal.withInitial(() -> Boolean.FALSE);
     private final Set<PendingApplication> pendingApplications = new LinkedHashSet<>();
 
     private volatile boolean started;
@@ -97,6 +104,7 @@ public final class CombatEngine implements CombatApi, AutoCloseable {
         this.adapter = Objects.requireNonNull(adapter, "adapter");
         this.limits = Objects.requireNonNull(limits, "limits");
         this.criticalRolls = Objects.requireNonNull(criticalRolls, "criticalRolls");
+        this.interceptors = new InterceptorRegistry(limits.maxInterceptors());
         this.damageTypes = new DamageTypeRegistry(limits.maxDamageTypes());
         this.modifiers = new ModifierRegistry(limits.maxModifiers());
         this.profiles = new ProfileStore();
@@ -131,7 +139,7 @@ public final class CombatEngine implements CombatApi, AutoCloseable {
         if (closed) {
             return DamageCalculation.rejected(request.baseAmount(), "NexusCombat is disabled");
         }
-        if (isEvaluatingModifier()) {
+        if (isRecursiveSubmissionBlocked()) {
             return DamageCalculation.rejected(
                     request.baseAmount(), "Recursive damage submission is not allowed");
         }
@@ -146,7 +154,7 @@ public final class CombatEngine implements CombatApi, AutoCloseable {
         if (closed) {
             return CompletableFuture.failedFuture(new IllegalStateException("NexusCombat is disabled"));
         }
-        if (isEvaluatingModifier()) {
+        if (isRecursiveSubmissionBlocked()) {
             return CompletableFuture.failedFuture(
                     new IllegalStateException("Recursive damage submission is not allowed"));
         }
@@ -163,6 +171,17 @@ public final class CombatEngine implements CombatApi, AutoCloseable {
                     + " mitigation is calculation-only and cannot be applied";
             DamageResult result = new DamageResult(
                     DamageResult.Status.INVALID, request, calculation, null, null, reason);
+            publish(new DamageAppliedEvent(result));
+            return CompletableFuture.completedFuture(result);
+        }
+
+        PreApplicationEvaluation evaluation = evaluatePreApplication(request, calculation);
+        if (!evaluation.proceed()) {
+            if (evaluation.disabled()) {
+                return CompletableFuture.failedFuture(
+                        new IllegalStateException("NexusCombat is disabled"));
+            }
+            DamageResult result = evaluation.result();
             publish(new DamageAppliedEvent(result));
             return CompletableFuture.completedFuture(result);
         }
@@ -245,6 +264,17 @@ public final class CombatEngine implements CombatApi, AutoCloseable {
                         "Modifier references unregistered damage type: " + modifier.scopeKey());
             }
             return modifiers.register(modifier);
+        }
+    }
+
+    @Override
+    public CombatRegistration registerPreApplicationInterceptor(PreApplicationInterceptor interceptor) {
+        Objects.requireNonNull(interceptor, "interceptor");
+        synchronized (stateLock) {
+            if (closed) {
+                throw new IllegalStateException("NexusCombat is disabled");
+            }
+            return interceptors.register(interceptor);
         }
     }
 
@@ -427,9 +457,10 @@ public final class CombatEngine implements CombatApi, AutoCloseable {
                 };
             }
 
-            double capped = Math.min(
-                    afterMitigation, profile.limits().capFor(request.damageType()));
-            double finalAmount = clamp(capped);
+            double lowerBound = profile.limits().minimumFor(request.damageType());
+            double upperBound = profile.limits().capFor(request.damageType());
+            double bounded = Math.min(Math.max(afterMitigation, lowerBound), upperBound);
+            double finalAmount = clamp(bounded);
             return new DamageCalculation(
                     DamageCalculation.Status.CALCULATED,
                     request.baseAmount(),
@@ -511,12 +542,78 @@ public final class CombatEngine implements CombatApi, AutoCloseable {
         }
         profileExecutor.close(PROFILE_IO_CLOSE_TIMEOUT);
         modifiers.clear();
+        interceptors.clear();
         damageTypes.clearCustom();
         profiles.reset();
     }
 
-    private boolean isEvaluatingModifier() {
-        return Boolean.TRUE.equals(evaluatingModifier.get());
+    private PreApplicationEvaluation evaluatePreApplication(
+            DamageRequest request, DamageCalculation calculation) {
+        List<PreApplicationInterceptor> snapshot = interceptors.snapshot();
+        if (snapshot.isEmpty()) {
+            return PreApplicationEvaluation.continueFlow();
+        }
+        long start = System.nanoTime();
+        long budgetNanos = TimeUnit.MILLISECONDS.toNanos(
+                CombatApi.PRE_APPLICATION_DECISION_TIMEOUT_MILLIS);
+        DamagePreApplicationEvent event = new DamagePreApplicationEvent(request, calculation);
+        decidingPreApplication.set(Boolean.TRUE);
+        try {
+            for (PreApplicationInterceptor interceptor : snapshot) {
+                if (closed) {
+                    return PreApplicationEvaluation.engineDisabled();
+                }
+                if (System.nanoTime() - start > budgetNanos) {
+                    return PreApplicationEvaluation.terminated(failedResult(
+                            request, calculation, timeoutReason()));
+                }
+                PreApplicationDecision decision;
+                try {
+                    decision = interceptor.handler().inspect(event);
+                } catch (RuntimeException error) {
+                    return PreApplicationEvaluation.terminated(failedResult(request, calculation,
+                            boundedReason("Pre-application interceptor '" + interceptor.id()
+                                    + "' failed: " + message(error))));
+                }
+                if (decision == null) {
+                    return PreApplicationEvaluation.terminated(failedResult(request, calculation,
+                            "Pre-application interceptor '" + interceptor.id()
+                                    + "' did not return a decision"));
+                }
+                if (System.nanoTime() - start > budgetNanos) {
+                    return PreApplicationEvaluation.terminated(failedResult(
+                            request, calculation, timeoutReason()));
+                }
+                if (!decision.allowed()) {
+                    return PreApplicationEvaluation.terminated(new DamageResult(
+                            DamageResult.Status.VETOED, request, calculation, null, null,
+                            boundedReason("Pre-application veto by '" + interceptor.id()
+                                    + "': " + decision.reason())));
+                }
+            }
+        } finally {
+            decidingPreApplication.set(Boolean.FALSE);
+        }
+        if (closed) {
+            return PreApplicationEvaluation.engineDisabled();
+        }
+        return PreApplicationEvaluation.continueFlow();
+    }
+
+    private static DamageResult failedResult(
+            DamageRequest request, DamageCalculation calculation, String reason) {
+        return new DamageResult(
+                DamageResult.Status.FAILED, request, calculation, null, null, reason);
+    }
+
+    private static String timeoutReason() {
+        return "Pre-application decision exceeded the timeout of "
+                + CombatApi.PRE_APPLICATION_DECISION_TIMEOUT_MILLIS + " ms";
+    }
+
+    private boolean isRecursiveSubmissionBlocked() {
+        return Boolean.TRUE.equals(evaluatingModifier.get())
+                || Boolean.TRUE.equals(decidingPreApplication.get());
     }
 
     private void publish(NexusEvent event) {
@@ -579,6 +676,21 @@ public final class CombatEngine implements CombatApi, AutoCloseable {
     }
 
     private record ResolvedModifier(DamageModifier modifier, double value) {
+    }
+
+    private record PreApplicationEvaluation(boolean proceed, boolean disabled, DamageResult result) {
+
+        private static PreApplicationEvaluation continueFlow() {
+            return new PreApplicationEvaluation(true, false, null);
+        }
+
+        private static PreApplicationEvaluation engineDisabled() {
+            return new PreApplicationEvaluation(false, true, null);
+        }
+
+        private static PreApplicationEvaluation terminated(DamageResult result) {
+            return new PreApplicationEvaluation(false, false, result);
+        }
     }
 
     private final class PendingApplication {

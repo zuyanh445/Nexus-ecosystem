@@ -43,7 +43,8 @@ public final class CombatProfileLoader {
 
     private static final Set<String> ROOT_FIELDS =
             Set.of("schema-version", "id", "armor", "resistances", "limits", "critical");
-    private static final Set<String> LIMIT_FIELDS = Set.of("max-damage", "type-caps");
+    private static final Set<String> LIMIT_FIELDS =
+            Set.of("max-damage", "type-caps", "min-damage", "type-minimums");
     private static final Set<String> CRITICAL_FIELDS = Set.of("enabled", "chance", "multiplier");
     private static final Pattern PROFILE_ID =
             Pattern.compile("[a-z][a-z0-9_.-]{0,63}:[a-z][a-z0-9_./-]{0,127}");
@@ -338,6 +339,19 @@ public final class CombatProfileLoader {
             }
         }
 
+        double minDamage = DamageLimits.DEFAULT_MIN_DAMAGE;
+        if (limitMap.containsKey("min-damage")) {
+            Double value = readNumber(limitMap, "min-damage", fileName, "limits.min-damage", errors);
+            if (value != null) {
+                if (value < 0.0 || value > DamageLimits.MAX_CAP) {
+                    addError(errors, formatError(fileName, "limits.min-damage",
+                            "must be between 0 and " + DamageLimits.MAX_CAP));
+                } else {
+                    minDamage = value;
+                }
+            }
+        }
+
         Map<DamageType, Double> typeCaps = new LinkedHashMap<>();
         if (limitMap.containsKey("type-caps")) {
             Object rawCaps = limitMap.get("type-caps");
@@ -371,8 +385,41 @@ public final class CombatProfileLoader {
                 }
             }
         }
+        Map<DamageType, Double> typeMinimums = new LinkedHashMap<>();
+        if (limitMap.containsKey("type-minimums")) {
+            Object rawMinimums = limitMap.get("type-minimums");
+            if (!(rawMinimums instanceof Map<?, ?> minimumMap)) {
+                addError(errors, formatError(fileName, "limits.type-minimums", "must be a mapping"));
+            } else {
+                for (Map.Entry<?, ?> entry : minimumMap.entrySet()) {
+                    if (!(entry.getKey() instanceof String key)) {
+                        addError(errors, formatError(
+                                fileName, "limits.type-minimums", "field names must be strings"));
+                        continue;
+                    }
+                    String path = "limits.type-minimums." + key;
+                    DamageType type = resolveTypeKey(
+                            fileName, path, key, true, supportedById, errors);
+                    if (type == null) {
+                        continue;
+                    }
+                    Object rawValue = entry.getValue();
+                    if (!(rawValue instanceof Number number)) {
+                        addError(errors, formatError(fileName, path, "must be a number"));
+                        continue;
+                    }
+                    double value = number.doubleValue();
+                    if (!Double.isFinite(value) || value < 0.0 || value > DamageLimits.MAX_CAP) {
+                        addError(errors, formatError(fileName, path,
+                                "must be finite and between 0 and " + DamageLimits.MAX_CAP));
+                        continue;
+                    }
+                    typeMinimums.put(type, value);
+                }
+            }
+        }
         try {
-            return new DamageLimits(maxDamage, typeCaps);
+            return new DamageLimits(maxDamage, typeCaps, minDamage, typeMinimums);
         } catch (IllegalArgumentException error) {
             addError(errors, formatError(fileName, "limits", safeMessage(error)));
             return null;
