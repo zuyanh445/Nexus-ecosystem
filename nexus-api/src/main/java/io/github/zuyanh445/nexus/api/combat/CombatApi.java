@@ -25,11 +25,15 @@ public interface CombatApi {
     ServiceKey<CombatApi> SERVICE_KEY = ServiceKey.of("nexus", "combat", CombatApi.class);
 
     /**
-     * Maximum elapsed milliseconds for one pre-application decision. The
-     * engine detects an overrun after an interceptor returns and fails closed
-     * with a {@code FAILED} result; the adapter is never called.
+     * Elapsed-time acceptance limit in milliseconds for one pre-application
+     * decision. This is not a timeout and cannot interrupt or stop an
+     * interceptor. Interceptors run synchronously on the {@code apply} caller
+     * thread; the engine checks elapsed time before and after each interceptor
+     * returns and fails closed with a {@code FAILED} result when the limit is
+     * exceeded, so the adapter is never called. A handler that blocks keeps
+     * the caller thread blocked until it returns.
      */
-    long PRE_APPLICATION_DECISION_TIMEOUT_MILLIS = 50L;
+    long PRE_APPLICATION_DECISION_ELAPSED_LIMIT_MILLIS = 50L;
 
     /**
      * Calculates damage without touching Paper.
@@ -72,9 +76,13 @@ public interface CombatApi {
      * {@link PreApplicationInterceptor}s are evaluated once, synchronously on
      * the calling thread, before any target adapter call. A veto completes
      * the future with {@link DamageResult.Status#VETOED} and a reason naming
-     * the vetoing interceptor; no Paper damage is dispatched. An interceptor
-     * exception, null decision or decision that exceeds
-     * {@link #PRE_APPLICATION_DECISION_TIMEOUT_MILLIS} completes with
+     * the vetoing interceptor; no Paper damage is dispatched. Interceptors
+     * are synchronous callbacks on the caller thread and must return quickly;
+     * the elapsed-time limit is only checked after a handler returns and is
+     * not a hard timeout. A handler that blocks or never returns keeps the
+     * calling thread blocked. An interceptor exception, null decision or
+     * decision that exceeds
+     * {@link #PRE_APPLICATION_DECISION_ELAPSED_LIMIT_MILLIS} completes with
      * {@link DamageResult.Status#FAILED} and no damage. Veto and interceptor
      * failure are distinct from Paper event cancellation, which remains
      * {@link DamageResult.Status#CANCELLED}.</p>
@@ -140,9 +148,11 @@ public interface CombatApi {
      * once on the {@code apply} caller thread before any target adapter call.
      * The first veto stops evaluation and returns a {@code VETOED} result;
      * later interceptors are not called. An interceptor exception, null
-     * decision or overrun of the decision timeout fails closed with a
-     * {@code FAILED} result. Interceptors run without holding engine locks
-     * and must not block or perform Paper entity work off-thread.</p>
+     * decision or elapsed time over the decision elapsed-time limit fails
+     * closed with a {@code FAILED} result. Interceptors run without holding
+     * engine locks and must not block, sleep, wait or perform Paper entity
+     * work off-thread; the elapsed-time limit cannot interrupt a blocked
+     * handler.</p>
      *
      * <p>Duplicate IDs, registrations after close and registrations beyond the
      * interceptor limit are rejected. The handle removes only this

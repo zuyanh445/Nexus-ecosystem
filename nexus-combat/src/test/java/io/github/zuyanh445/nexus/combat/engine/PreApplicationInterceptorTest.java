@@ -30,6 +30,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
@@ -238,7 +239,7 @@ class PreApplicationInterceptorTest {
     }
 
     @Test
-    void interceptorTimeoutFailsClosedWithoutAdapterCall() throws Exception {
+    void interceptorReturningAfterElapsedLimitFailsClosedWithoutAdapterCall() throws Exception {
         try (EngineFixture fixture = new EngineFixture()) {
             CombatRegistration handle = fixture.engine.registerPreApplicationInterceptor(
                     new PreApplicationInterceptor("test:slow", 0, event -> {
@@ -252,16 +253,81 @@ class PreApplicationInterceptorTest {
             try {
                 DamageResult result = fixture.engine.apply(request()).get(1, SECONDS);
                 assertEquals(DamageResult.Status.FAILED, result.status());
-                assertTrue(result.reason().contains("timeout"), result.reason());
-                assertTrue(result.reason().contains(
-                        Long.toString(io.github.zuyanh445.nexus.api.combat.CombatApi
-                                .PRE_APPLICATION_DECISION_TIMEOUT_MILLIS)), result.reason());
+                assertEquals(
+                        "Pre-application decision exceeded the elapsed-time limit of 50 ms",
+                        result.reason());
+                assertEquals(50L,
+                        io.github.zuyanh445.nexus.api.combat.CombatApi
+                                .PRE_APPLICATION_DECISION_ELAPSED_LIMIT_MILLIS);
                 assertNull(result.eventAdjustedAmount());
                 assertNull(result.observedHealthDelta());
                 assertEquals(0, fixture.adapter.calls().size());
                 assertEquals(1, fixture.events.published(DamageAppliedEvent.class).size());
             } finally {
                 handle.close();
+            }
+        }
+    }
+
+    @Test
+    void blockedInterceptorKeepsCallerThreadBlockedBeyondElapsedLimitAndFailsClosed()
+            throws Exception {
+        try (EngineFixture fixture = new EngineFixture()) {
+            CountDownLatch entered = new CountDownLatch(1);
+            CountDownLatch release = new CountDownLatch(1);
+            AtomicInteger invocations = new AtomicInteger();
+            CombatRegistration handle = fixture.engine.registerPreApplicationInterceptor(
+                    new PreApplicationInterceptor("test:blocked", 0, event -> {
+                        invocations.incrementAndGet();
+                        entered.countDown();
+                        try {
+                            if (!release.await(5, SECONDS)) {
+                                throw new IllegalStateException("test release latch timed out");
+                            }
+                        } catch (InterruptedException error) {
+                            Thread.currentThread().interrupt();
+                            throw new IllegalStateException("test caller interrupted", error);
+                        }
+                        return PreApplicationDecision.allow();
+                    }));
+            AtomicReference<CompletableFuture<DamageResult>> futureRef = new AtomicReference<>();
+            AtomicBoolean applyReturned = new AtomicBoolean();
+            Thread caller = new Thread(() -> {
+                futureRef.set(fixture.engine.apply(request()));
+                applyReturned.set(true);
+            }, "blocked-decision-caller");
+            caller.setDaemon(true);
+            try {
+                caller.start();
+                assertTrue(entered.await(2, SECONDS));
+                // Synchronous contract: apply() returns only after the handler returns.
+                // A blocked handler keeps the caller thread blocked, even past the
+                // 50 ms elapsed-time limit.
+                caller.join(200);
+                assertTrue(caller.isAlive(),
+                        "caller thread must stay inside apply() while the handler is blocked");
+                assertFalse(applyReturned.get(), "apply() must not return before the handler returns");
+                assertNull(futureRef.get(), "no future is returned until the handler returns");
+                assertEquals(0, fixture.adapter.calls().size());
+
+                release.countDown();
+                caller.join(2_000);
+                assertFalse(caller.isAlive());
+                assertTrue(applyReturned.get());
+                DamageResult result = futureRef.get().get(1, SECONDS);
+                assertEquals(DamageResult.Status.FAILED, result.status());
+                assertEquals(
+                        "Pre-application decision exceeded the elapsed-time limit of 50 ms",
+                        result.reason());
+                assertEquals(1, invocations.get());
+                assertNull(result.eventAdjustedAmount());
+                assertNull(result.observedHealthDelta());
+                assertEquals(0, fixture.adapter.calls().size());
+                assertEquals(1, fixture.events.published(DamageAppliedEvent.class).size());
+            } finally {
+                release.countDown();
+                handle.close();
+                caller.join(2_000);
             }
         }
     }

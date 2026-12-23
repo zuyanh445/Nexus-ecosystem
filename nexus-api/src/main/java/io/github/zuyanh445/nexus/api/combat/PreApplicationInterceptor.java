@@ -11,9 +11,13 @@ import java.util.regex.Pattern;
  * interceptor that returns a veto stops evaluation; later interceptors are not
  * called. All interceptors are synchronous and run on the thread that called
  * {@link CombatApi#apply}, before any target adapter or Paper damage call.
- * Interceptor exceptions, null decisions and decisions that exceed
- * {@link CombatApi#PRE_APPLICATION_DECISION_TIMEOUT_MILLIS} fail closed with a
- * {@code FAILED} result and no damage is applied.</p>
+ * Interceptor exceptions, null decisions and decisions whose elapsed time
+ * exceeds {@link CombatApi#PRE_APPLICATION_DECISION_ELAPSED_LIMIT_MILLIS} fail
+ * closed with a {@code FAILED} result and no damage is applied. The elapsed
+ * time is checked only before and after a handler returns; it is not a timeout
+ * and cannot interrupt a blocked handler. Keep handlers fast and non-blocking
+ * because they run on the caller thread, which can be a Paper scheduler
+ * thread.</p>
  *
  * @param id stable namespaced interceptor ID
  * @param priority ordering priority; lower values are evaluated first

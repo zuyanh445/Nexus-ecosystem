@@ -554,8 +554,8 @@ public final class CombatEngine implements CombatApi, AutoCloseable {
             return PreApplicationEvaluation.continueFlow();
         }
         long start = System.nanoTime();
-        long budgetNanos = TimeUnit.MILLISECONDS.toNanos(
-                CombatApi.PRE_APPLICATION_DECISION_TIMEOUT_MILLIS);
+        long elapsedLimitNanos = TimeUnit.MILLISECONDS.toNanos(
+                CombatApi.PRE_APPLICATION_DECISION_ELAPSED_LIMIT_MILLIS);
         DamagePreApplicationEvent event = new DamagePreApplicationEvent(request, calculation);
         decidingPreApplication.set(Boolean.TRUE);
         try {
@@ -563,9 +563,9 @@ public final class CombatEngine implements CombatApi, AutoCloseable {
                 if (closed) {
                     return PreApplicationEvaluation.engineDisabled();
                 }
-                if (System.nanoTime() - start > budgetNanos) {
+                if (System.nanoTime() - start > elapsedLimitNanos) {
                     return PreApplicationEvaluation.terminated(failedResult(
-                            request, calculation, timeoutReason()));
+                            request, calculation, elapsedLimitReason()));
                 }
                 PreApplicationDecision decision;
                 try {
@@ -580,9 +580,9 @@ public final class CombatEngine implements CombatApi, AutoCloseable {
                             "Pre-application interceptor '" + interceptor.id()
                                     + "' did not return a decision"));
                 }
-                if (System.nanoTime() - start > budgetNanos) {
+                if (System.nanoTime() - start > elapsedLimitNanos) {
                     return PreApplicationEvaluation.terminated(failedResult(
-                            request, calculation, timeoutReason()));
+                            request, calculation, elapsedLimitReason()));
                 }
                 if (!decision.allowed()) {
                     return PreApplicationEvaluation.terminated(new DamageResult(
@@ -606,9 +606,9 @@ public final class CombatEngine implements CombatApi, AutoCloseable {
                 DamageResult.Status.FAILED, request, calculation, null, null, reason);
     }
 
-    private static String timeoutReason() {
-        return "Pre-application decision exceeded the timeout of "
-                + CombatApi.PRE_APPLICATION_DECISION_TIMEOUT_MILLIS + " ms";
+    private static String elapsedLimitReason() {
+        return "Pre-application decision exceeded the elapsed-time limit of "
+                + CombatApi.PRE_APPLICATION_DECISION_ELAPSED_LIMIT_MILLIS + " ms";
     }
 
     private boolean isRecursiveSubmissionBlocked() {
