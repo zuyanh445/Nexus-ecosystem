@@ -13,11 +13,26 @@ import java.util.Objects;
  * per-type caps; it is still only a calculated value, not a promise that the
  * target loses that much health.</p>
  *
+ * <p>The stage order is: requested base, {@code afterAdditive},
+ * {@code afterMultiplicative}, {@code afterCritical}, then target mitigation
+ * and penetration into {@code afterMitigation}, then caps into
+ * {@code finalAmount}. {@code critical} records the critical-stage decision
+ * and deterministic roll. {@code effectiveArmor} and
+ * {@code effectiveResistance} are the target profile mitigation values left
+ * after penetration; they are 0 when the mode or damage type does not apply
+ * Nexus profile mitigation. The modifier {@code trace} remains the ordered
+ * list of evaluated modifiers; the critical and penetration diagnostics are
+ * carried by the dedicated immutable fields.</p>
+ *
  * @param status calculation status
  * @param requestedAmount base damage from the request
  * @param afterAdditive amount after the additive stage
  * @param afterMultiplicative amount after the multiplicative stage
- * @param afterMitigation amount after the mitigation stage
+ * @param afterCritical amount after the critical-strike stage
+ * @param critical critical-strike stage diagnostic outcome
+ * @param effectiveArmor profile armor applied after penetration
+ * @param effectiveResistance profile resistance fraction applied after penetration
+ * @param afterMitigation amount after mitigation and penetration
  * @param finalAmount amount after configured caps
  * @param trace ordered modifier trace
  * @param reason rejection reason, or empty for a calculated result
@@ -27,6 +42,10 @@ public record DamageCalculation(
         double requestedAmount,
         double afterAdditive,
         double afterMultiplicative,
+        double afterCritical,
+        CriticalStrikeResult critical,
+        double effectiveArmor,
+        double effectiveResistance,
         double afterMitigation,
         double finalAmount,
         List<DamageTraceEntry> trace,
@@ -45,6 +64,18 @@ public record DamageCalculation(
         requireFiniteNonNegative("requestedAmount", requestedAmount);
         requireFiniteNonNegative("afterAdditive", afterAdditive);
         requireFiniteNonNegative("afterMultiplicative", afterMultiplicative);
+        requireFiniteNonNegative("afterCritical", afterCritical);
+        Objects.requireNonNull(critical, "critical");
+        requireFiniteNonNegative("effectiveArmor", effectiveArmor);
+        if (effectiveArmor > DamageProfile.MAX_ARMOR) {
+            throw new IllegalArgumentException(
+                    "effectiveArmor must not exceed " + DamageProfile.MAX_ARMOR);
+        }
+        if (!Double.isFinite(effectiveResistance)
+                || effectiveResistance < 0.0
+                || effectiveResistance > 1.0) {
+            throw new IllegalArgumentException("effectiveResistance must be finite and between 0 and 1");
+        }
         requireFiniteNonNegative("afterMitigation", afterMitigation);
         requireFiniteNonNegative("finalAmount", finalAmount);
         Objects.requireNonNull(trace, "trace");
@@ -58,6 +89,25 @@ public record DamageCalculation(
         }
     }
 
+    /**
+     * Creates a calculation with the pre-critical constructor contract:
+     * critical disabled, identity critical stage and no profile mitigation
+     * applied.
+     */
+    public DamageCalculation(
+            Status status,
+            double requestedAmount,
+            double afterAdditive,
+            double afterMultiplicative,
+            double afterMitigation,
+            double finalAmount,
+            List<DamageTraceEntry> trace,
+            String reason) {
+        this(status, requestedAmount, afterAdditive, afterMultiplicative,
+                afterMultiplicative, CriticalStrikeResult.disabled(), 0.0, 0.0,
+                afterMitigation, finalAmount, trace, reason);
+    }
+
     /** Returns true when this calculation completed successfully. */
     public boolean valid() {
         return status == Status.CALCULATED;
@@ -69,7 +119,8 @@ public record DamageCalculation(
                 ? Math.min(requestedAmount, DamageRequest.MAX_BASE_AMOUNT)
                 : 0.0;
         return new DamageCalculation(
-                Status.REJECTED, safeRequested, 0.0, 0.0, 0.0, 0.0, List.of(), reason);
+                Status.REJECTED, safeRequested, 0.0, 0.0, 0.0,
+                CriticalStrikeResult.disabled(), 0.0, 0.0, 0.0, 0.0, List.of(), reason);
     }
 
     private static void requireFiniteNonNegative(String name, double value) {

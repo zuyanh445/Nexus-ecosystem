@@ -470,6 +470,157 @@ class CombatProfileLoaderTest {
     }
 
     @Test
+    void parsesCriticalConfigurationAndDefaultsToDisabled() throws IOException {
+        Path dir = tempDir.resolve("critical-profiles");
+        write(dir, "crit.yml", """
+                schema-version: 1
+                id: nexus:crit
+                critical:
+                  enabled: true
+                  chance: 0.25
+                  multiplier: 2.5
+                """);
+        write(dir, "disabled.yml", """
+                schema-version: 1
+                id: nexus:no-crit
+                critical:
+                  enabled: false
+                  chance: 0.5
+                  multiplier: 3.0
+                """);
+        write(dir, "minimal.yml", """
+                schema-version: 1
+                id: nexus:minimal
+                """);
+        ProfileLoadOutcome outcome = new CombatProfileLoader(CombatLimits.defaults())
+                .loadDirectory(dir, builtInTypes());
+        assertTrue(outcome.success(), () -> "errors: " + outcome.errors());
+        assertEquals(DamageProfile.DEFAULT.critical(), outcome.profiles()
+                .get(DamageProfile.DEFAULT_ID).critical());
+        var crit = outcome.profiles().get("nexus:crit").critical();
+        assertTrue(crit.enabled());
+        assertEquals(0.25, crit.chance());
+        assertEquals(2.5, crit.multiplier());
+        var disabled = outcome.profiles().get("nexus:no-crit").critical();
+        assertFalse(disabled.enabled());
+        assertEquals(0.5, disabled.chance());
+        assertEquals(3.0, disabled.multiplier());
+        var minimal = outcome.profiles().get("nexus:minimal").critical();
+        assertFalse(minimal.enabled());
+        assertEquals(0.0, minimal.chance());
+        assertEquals(1.0, minimal.multiplier());
+    }
+
+    @Test
+    void rejectsInvalidCriticalConfiguration() throws IOException {
+        assertRejected(caseDir(tempDir, 0), """
+                schema-version: 1
+                id: nexus:test
+                critical: true
+                """, "critical", "must be a mapping");
+        assertRejected(caseDir(tempDir, 1), """
+                schema-version: 1
+                id: nexus:test
+                critical:
+                  chance: 0.5
+                """, "critical.enabled", "required field is missing");
+        assertRejected(caseDir(tempDir, 2), """
+                schema-version: 1
+                id: nexus:test
+                critical:
+                  enabled: 'true'
+                """, "critical.enabled", "must be a boolean");
+        assertRejected(caseDir(tempDir, 3), """
+                schema-version: 1
+                id: nexus:test
+                critical:
+                  enabled: 1
+                """, "critical.enabled", "must be a boolean");
+        assertRejected(caseDir(tempDir, 4), """
+                schema-version: 1
+                id: nexus:test
+                critical:
+                  enabled: true
+                  luck: 1
+                """, "critical.luck", "unknown field");
+        assertRejected(caseDir(tempDir, 5), """
+                schema-version: 1
+                id: nexus:test
+                critical:
+                  enabled: true
+                  chance: high
+                """, "critical.chance", "must be a number");
+        assertRejected(caseDir(tempDir, 6), """
+                schema-version: 1
+                id: nexus:test
+                critical:
+                  enabled: true
+                  chance: .nan
+                """, "critical.chance", "must be finite");
+        assertRejected(caseDir(tempDir, 7), """
+                schema-version: 1
+                id: nexus:test
+                critical:
+                  enabled: true
+                  chance: -0.1
+                """, "critical.chance", "between 0.0 and 1.0");
+        assertRejected(caseDir(tempDir, 8), """
+                schema-version: 1
+                id: nexus:test
+                critical:
+                  enabled: true
+                  chance: 1.1
+                """, "critical.chance", "between 0.0 and 1.0");
+        assertRejected(caseDir(tempDir, 9), """
+                schema-version: 1
+                id: nexus:test
+                critical:
+                  enabled: true
+                  chance: 0.5
+                  multiplier: high
+                """, "critical.multiplier", "must be a number");
+        assertRejected(caseDir(tempDir, 10), """
+                schema-version: 1
+                id: nexus:test
+                critical:
+                  enabled: true
+                  chance: 0.5
+                  multiplier: .inf
+                """, "critical.multiplier", "must be finite");
+        assertRejected(caseDir(tempDir, 11), """
+                schema-version: 1
+                id: nexus:test
+                critical:
+                  enabled: true
+                  chance: 0.5
+                  multiplier: 0.99
+                """, "critical.multiplier", "between 1.0 and 10.0");
+        assertRejected(caseDir(tempDir, 12), """
+                schema-version: 1
+                id: nexus:test
+                critical:
+                  enabled: true
+                  chance: 0.5
+                  multiplier: 10.1
+                """, "critical.multiplier", "between 1.0 and 10.0");
+        assertRejected(caseDir(tempDir, 13), """
+                schema-version: 1
+                id: nexus:test
+                critical:
+                  enabled: true
+                  chance: 0.5
+                  chance: 0.6
+                """, "invalid YAML");
+        assertRejected(caseDir(tempDir, 14), """
+                schema-version: 1
+                id: nexus:test
+                critical:
+                  enabled: false
+                  multiplier: -1.0
+                """, "critical.multiplier", "between 1.0 and 10.0");
+    }
+
+    @Test
     void ignoresNonYmlFilesAndRejectsScriptLikeTags() throws IOException {
         Path dir = tempDir.resolve("profiles");
         write(dir, "profile.yml", VALID_PROFILE);

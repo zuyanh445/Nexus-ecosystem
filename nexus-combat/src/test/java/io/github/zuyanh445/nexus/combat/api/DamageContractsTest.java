@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.zuyanh445.nexus.api.combat.CombatApi;
+import io.github.zuyanh445.nexus.api.combat.CriticalStrike;
+import io.github.zuyanh445.nexus.api.combat.CriticalStrikeResult;
 import io.github.zuyanh445.nexus.api.combat.DamageAppliedEvent;
 import io.github.zuyanh445.nexus.api.combat.DamageCalculation;
 import io.github.zuyanh445.nexus.api.combat.DamageCalculationEvent;
@@ -18,6 +20,7 @@ import io.github.zuyanh445.nexus.api.combat.DamageRequest;
 import io.github.zuyanh445.nexus.api.combat.DamageResult;
 import io.github.zuyanh445.nexus.api.combat.DamageTraceEntry;
 import io.github.zuyanh445.nexus.api.combat.DamageType;
+import io.github.zuyanh445.nexus.api.combat.Penetration;
 import io.github.zuyanh445.nexus.api.combat.ProfileReloadResult;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -339,5 +342,153 @@ class DamageContractsTest {
         assertEquals(applied, appliedEvent.result());
         assertThrows(NullPointerException.class, () -> new DamageCalculationEvent(null, calculation));
         assertThrows(NullPointerException.class, () -> new DamageAppliedEvent(null));
+    }
+
+    @Test
+    void legacyConstructorsDefaultToNoPenetrationAndDisabledCritical() {
+        DamageProfile legacyProfile = new DamageProfile(
+                "nexus:legacy", 5.0, Map.of(DamageType.FIRE, 0.25), DamageLimits.defaults());
+        assertEquals(CriticalStrike.DISABLED, legacyProfile.critical());
+        assertFalse(legacyProfile.critical().enabled());
+
+        DamageRequest legacyRequest = new DamageRequest(
+                UUID.randomUUID(), null, null, null, TARGET, DamageType.PHYSICAL, 10.0,
+                null, Map.of(), DamageMitigationMode.PAPER_VANILLA);
+        assertEquals(Penetration.NONE, legacyRequest.penetration());
+        assertTrue(legacyRequest.critical() == null, "legacy requests inherit profile critical");
+
+        DamageRequest withPenetration = new DamageRequest(
+                UUID.randomUUID(), null, null, null, TARGET, DamageType.FIRE, 10.0,
+                null, Map.of(), DamageMitigationMode.NEXUS_CUSTOM, Penetration.of(2.0, 0.1));
+        assertEquals(new Penetration(2.0, 0.1), withPenetration.penetration());
+        assertTrue(withPenetration.critical() == null);
+
+        CriticalStrike crit = CriticalStrike.enabled(0.25, 2.0);
+        DamageRequest fullRequest = new DamageRequest(
+                UUID.randomUUID(), null, null, null, TARGET, DamageType.FIRE, 10.0,
+                "nexus:legacy", Map.of(), DamageMitigationMode.PAPER_VANILLA,
+                Penetration.of(3.0, 0.2), crit);
+        assertEquals(new Penetration(3.0, 0.2), fullRequest.penetration());
+        assertEquals(crit, fullRequest.critical());
+
+        DamageRequest generated = DamageRequest.simple(
+                TARGET, DamageType.PHYSICAL, 5.0, DamageMitigationMode.PAPER_VANILLA,
+                Penetration.of(1.0, 0.5), crit);
+        assertEquals(Penetration.of(1.0, 0.5), generated.penetration());
+        assertEquals(crit, generated.critical());
+        assertEquals(Penetration.NONE, DamageRequest.simple(
+                TARGET, DamageType.PHYSICAL, 5.0).penetration());
+    }
+
+    @Test
+    void criticalStrikeAndResultContractsValidateBoundsAndConsistency() {
+        assertEquals(CriticalStrike.DISABLED, CriticalStrike.disabled());
+        assertFalse(CriticalStrike.disabled().enabled());
+        assertEquals(0.0, CriticalStrike.disabled().chance());
+        assertEquals(1.0, CriticalStrike.disabled().multiplier());
+        assertEquals(new CriticalStrike(true, 0.0, 1.0), CriticalStrike.enabled(0.0, 1.0));
+        assertEquals(new CriticalStrike(true, 1.0, 10.0), CriticalStrike.enabled(1.0, 10.0));
+        assertFalse(new CriticalStrike(false, 0.5, 2.0).enabled());
+
+        double[] invalidChances = {
+                Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY,
+                -0.0001, 1.0001
+        };
+        for (double chance : invalidChances) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> new CriticalStrike(true, chance, 2.0));
+            assertThrows(IllegalArgumentException.class,
+                    () -> new CriticalStrike(false, chance, 2.0));
+        }
+        double[] invalidMultipliers = {
+                Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY,
+                0.9999, 10.0001
+        };
+        for (double multiplier : invalidMultipliers) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> new CriticalStrike(true, 0.5, multiplier));
+            assertThrows(IllegalArgumentException.class,
+                    () -> new CriticalStrike(false, 0.5, multiplier));
+        }
+
+        assertEquals(CriticalStrikeResult.DISABLED,
+                new CriticalStrikeResult(false, false, 0.0, 1.0, null));
+        CriticalStrikeResult triggered =
+                new CriticalStrikeResult(true, true, 0.5, 2.0, 0.25);
+        assertTrue(triggered.enabled());
+        assertTrue(triggered.triggered());
+        assertEquals(0.25, triggered.roll());
+        CriticalStrikeResult notTriggered =
+                new CriticalStrikeResult(true, false, 0.5, 2.0, 0.5);
+        assertFalse(notTriggered.triggered());
+        CriticalStrikeResult disabledWithConfig =
+                new CriticalStrikeResult(false, false, 0.5, 2.0, null);
+        assertEquals(0.5, disabledWithConfig.chance());
+        assertThrows(NullPointerException.class,
+                () -> new CriticalStrikeResult(true, false, 0.5, 2.0, null));
+        assertThrows(IllegalArgumentException.class,
+                () -> new CriticalStrikeResult(true, false, 0.5, 2.0, 0.25));
+        assertThrows(IllegalArgumentException.class,
+                () -> new CriticalStrikeResult(true, true, 0.5, 2.0, 0.75));
+        assertThrows(IllegalArgumentException.class,
+                () -> new CriticalStrikeResult(false, true, 0.5, 2.0, null));
+        assertThrows(IllegalArgumentException.class,
+                () -> new CriticalStrikeResult(false, false, 0.5, 2.0, 0.25));
+        assertThrows(IllegalArgumentException.class,
+                () -> new CriticalStrikeResult(true, false, 0.5, 2.0, 1.0));
+        assertThrows(IllegalArgumentException.class,
+                () -> new CriticalStrikeResult(true, false, 0.5, 2.0, -0.01));
+        assertThrows(IllegalArgumentException.class,
+                () -> new CriticalStrikeResult(true, false, 0.5, 2.0, Double.NaN));
+        assertThrows(IllegalArgumentException.class,
+                () -> new CriticalStrikeResult(true, false, 1.1, 2.0, 0.5));
+        assertThrows(IllegalArgumentException.class,
+                () -> new CriticalStrikeResult(false, false, 0.5, 0.9, null));
+
+        DamageProfile criticalProfile = new DamageProfile(
+                "nexus:critical", 0.0, Map.of(), DamageLimits.defaults(),
+                CriticalStrike.enabled(0.25, 2.0));
+        assertTrue(criticalProfile.critical().enabled());
+        assertThrows(NullPointerException.class, () -> new DamageProfile(
+                "nexus:critical", 0.0, Map.of(), DamageLimits.defaults(), null));
+    }
+
+    @Test
+    void newCalculationContractKeepsLegacyConstructorAndValidatesDiagnostics() {
+        DamageCalculation legacy = new DamageCalculation(
+                DamageCalculation.Status.CALCULATED,
+                10.0, 12.0, 12.0, 9.0, 9.0, List.of(), "");
+        assertEquals(12.0, legacy.afterCritical(), 1.0e-9);
+        assertEquals(CriticalStrikeResult.DISABLED, legacy.critical());
+        assertEquals(0.0, legacy.effectiveArmor(), 1.0e-9);
+        assertEquals(0.0, legacy.effectiveResistance(), 1.0e-9);
+        assertEquals(9.0, legacy.afterMitigation(), 1.0e-9);
+        assertEquals(9.0, legacy.finalAmount(), 1.0e-9);
+
+        CriticalStrikeResult critical = new CriticalStrikeResult(true, true, 1.0, 2.0, 0.0);
+        DamageCalculation full = new DamageCalculation(
+                DamageCalculation.Status.CALCULATED,
+                10.0, 12.0, 12.0, 24.0, critical, 5.0, 0.25, 20.0, 20.0, List.of(), "");
+        assertEquals(24.0, full.afterCritical(), 1.0e-9);
+        assertEquals(critical, full.critical());
+        assertEquals(5.0, full.effectiveArmor(), 1.0e-9);
+        assertEquals(0.25, full.effectiveResistance(), 1.0e-9);
+        assertEquals(20.0, full.finalAmount(), 1.0e-9);
+
+        assertThrows(NullPointerException.class, () -> new DamageCalculation(
+                DamageCalculation.Status.CALCULATED,
+                10.0, 12.0, 12.0, 24.0, null, 0.0, 0.0, 20.0, 20.0, List.of(), ""));
+        assertThrows(IllegalArgumentException.class, () -> new DamageCalculation(
+                DamageCalculation.Status.CALCULATED,
+                10.0, 12.0, 12.0, Double.NaN, critical, 0.0, 0.0, 20.0, 20.0, List.of(), ""));
+        assertThrows(IllegalArgumentException.class, () -> new DamageCalculation(
+                DamageCalculation.Status.CALCULATED,
+                10.0, 12.0, 12.0, 24.0, critical, -1.0, 0.0, 20.0, 20.0, List.of(), ""));
+        assertThrows(IllegalArgumentException.class, () -> new DamageCalculation(
+                DamageCalculation.Status.CALCULATED,
+                10.0, 12.0, 12.0, 24.0, critical, 0.0, 1.1, 20.0, 20.0, List.of(), ""));
+        assertThrows(IllegalArgumentException.class, () -> new DamageCalculation(
+                DamageCalculation.Status.CALCULATED,
+                10.0, 12.0, 12.0, 24.0, critical, 0.0, Double.NaN, 20.0, 20.0, List.of(), ""));
     }
 }

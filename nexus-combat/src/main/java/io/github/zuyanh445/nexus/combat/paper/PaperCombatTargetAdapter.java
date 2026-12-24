@@ -11,7 +11,10 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
+import net.kyori.adventure.key.Key;
+import net.kyori.adventure.pointer.Pointer;
 import org.bukkit.Server;
 import org.bukkit.damage.DamageSource;
 import org.bukkit.entity.Damageable;
@@ -31,33 +34,47 @@ import org.bukkit.plugin.Plugin;
  *   <li>{@link #apply} may be called from any thread. It never accesses a
  *       Bukkit entity directly. It registers the application and schedules a
  *       global-region task.</li>
- *   <li>The global-region scheduler task (main thread on standard Paper)
- *       resolves the target UUID, checks entity validity and a
- *       {@link Damageable} target, then schedules an entity-scheduler task.</li>
+ *   <li>The global-region scheduler task resolves the target UUID, checks
+ *       entity validity and a {@link Damageable} target, then schedules at
+ *       most one entity-scheduler task.</li>
  *   <li>The entity-scheduler task (the target's region thread, or the main
- *       thread on standard Paper) re-checks validity, reads health, calls
- *       {@link Damageable#damage(double, DamageSource)} with Paper's
- *       {@code minecraft:generic} damage type, reads health again and
- *       completes the outcome.</li>
- *   <li>The {@link EntityDamageEvent} monitor listener runs on the thread
- *       firing the event (the entity thread during the damage call) and only
- *       records the first event observed while a thread-local capture is
- *       active for the target UUID. If another listener triggers nested
- *       damage to the same entity during the dispatch, the observed event may
- *       be the nested event; this limitation is documented.</li>
+ *       thread on standard Paper) re-checks validity, reads health, and
+ *       dispatches {@link Damageable#damage(double, DamageSource)} at most
+ *       once per application with Paper's {@code minecraft:generic} damage
+ *       type. It reads health again and completes the outcome.</li>
+ *   <li>Each {@code DamageSource} carries a unique correlation id in its
+ *       Adventure damage context. The {@link EntityDamageEvent} monitor
+ *       listener runs on the thread firing the event and records only events
+ *       that match the active capture's target and correlation id. If the
+ *       server strips the context pointer, it falls back only when exactly
+ *       one uncorrelated event for the target was observed during the
+ *       synchronous call. Two or more uncorrelated events are treated as
+ *       ambiguous and are not attributed to the request, so nested
+ *       same-entity events cannot be reported as this request's event-adjusted
+ *       amount.</li>
  * </ul>
  *
  * <p>No blocking waits, sleeps or I/O run on a Paper scheduler thread. The
  * normal Paper damage path is used, so listeners may cancel or modify damage
- * and vanilla armor, potion effects and invulnerability still apply.</p>
+ * and vanilla armor, potion effects and invulnerability still apply. Paper
+ * does not expose a reliable field that distinguishes invulnerability-frame
+ * rejection from other pre-event rejections; results report only the observed
+ * event and measured health delta and never claim health loss from a call
+ * alone.</p>
  */
 public final class PaperCombatTargetAdapter implements CombatTargetAdapter, Listener {
+
+    /** Adventure pointer key used to correlate the exact DamageSource to one application. */
+    private static final Pointer<UUID> CORRELATION_POINTER =
+            Pointer.pointer(UUID.class, Key.key("nexus", "combat_application"));
+    private static final long CORRELATION_MSB = 0x4E45585553434F4DL;
 
     private final Plugin plugin;
     private final Server server;
     private final Set<PaperApplication> activeApplications = ConcurrentHashMap.newKeySet();
-    private final ThreadLocal<EventCapture> activeCapture = new ThreadLocal<>();
+    private final ThreadLocal<DamageEventCapture> activeCapture = new ThreadLocal<>();
     private final AtomicBoolean closed = new AtomicBoolean();
+    private final AtomicLong correlationSequence = new AtomicLong();
 
     public PaperCombatTargetAdapter(Plugin plugin) {
         this.plugin = Objects.requireNonNull(plugin, "plugin");
@@ -78,7 +95,9 @@ public final class PaperCombatTargetAdapter implements CombatTargetAdapter, List
             return () -> {
             };
         }
-        PaperApplication application = new PaperApplication(request, calculation, completion);
+        UUID correlationId = new UUID(CORRELATION_MSB, correlationSequence.incrementAndGet());
+        PaperApplication application =
+                new PaperApplication(request, calculation, completion, correlationId);
         activeApplications.add(application);
         if (closed.get()) {
             application.finish(ApplicationOutcome.failed("NexusCombat is disabled"));
@@ -126,6 +145,9 @@ public final class PaperCombatTargetAdapter implements CombatTargetAdapter, List
                     "Target entity is not damageable"));
             return;
         }
+        if (!application.beginEntitySchedule()) {
+            return;
+        }
         ScheduledTask entityTask;
         try {
             entityTask = entity.getScheduler().run(
@@ -148,6 +170,9 @@ public final class PaperCombatTargetAdapter implements CombatTargetAdapter, List
 
     private void executeDamage(PaperApplication application, Damageable damageable) {
         if (closed.get() || application.isStopped()) {
+            return;
+        }
+        if (!application.beginDamageDispatch()) {
             return;
         }
         if (!damageable.isValid() || damageable.isDead()) {
@@ -176,13 +201,20 @@ public final class PaperCombatTargetAdapter implements CombatTargetAdapter, List
         }
         DamageSource damageSource;
         try {
-            damageSource = DamageSource.builder(org.bukkit.damage.DamageType.GENERIC).build();
+            DamageSource.Builder builder = DamageSource.builder(org.bukkit.damage.DamageType.GENERIC)
+                    .withDamageContext(pointers -> pointers.withStatic(
+                            CORRELATION_POINTER, application.correlationId));
+            damageSource = builder.build();
         } catch (RuntimeException error) {
             application.finish(ApplicationOutcome.failed(
                     "Failed to create Paper damage source: " + message(error)));
             return;
         }
-        EventCapture capture = new EventCapture(application.request.targetId());
+        if (closed.get() || application.isStopped()) {
+            return;
+        }
+        DamageEventCapture capture =
+                new DamageEventCapture(application.request.targetId(), application.correlationId);
         try {
             activeCapture.set(capture);
             damageable.damage(amount, damageSource);
@@ -194,21 +226,28 @@ public final class PaperCombatTargetAdapter implements CombatTargetAdapter, List
             activeCapture.remove();
         }
         Double healthDelta = measureHealthDelta(damageable, before);
-        if (capture.observed) {
-            if (capture.cancelled) {
+        DamageEventCapture.Resolution resolution = capture.resolve();
+        DamageEventCapture.Observation observation = resolution.observation();
+        if (observation != null) {
+            if (observation.cancelled()) {
                 application.finish(ApplicationOutcome.cancelled(
                         healthDelta, "Paper damage event was cancelled"));
             } else {
-                Double adjusted = Double.isFinite(capture.finalDamage) && capture.finalDamage >= 0.0
-                        ? capture.finalDamage
-                        : null;
+                Double adjusted = DamageEventCapture.safeEventAdjustedAmount(observation);
                 application.finish(ApplicationOutcome.applied(adjusted, healthDelta));
             }
+        } else if (resolution.match() == DamageEventCapture.Match.AMBIGUOUS) {
+            // Never attribute an ambiguous event or claim the call was accepted.
+            application.finish(ApplicationOutcome.failed(
+                    "Paper damage event attribution was ambiguous; event outcome was not attributed",
+                    healthDelta));
         } else if (healthDelta != null && healthDelta > 0.0) {
             application.finish(ApplicationOutcome.applied(null, healthDelta));
         } else {
             application.finish(ApplicationOutcome.cancelled(
-                    healthDelta, "Paper did not fire a damage event and no health loss was observed"));
+                    healthDelta,
+                    "Paper did not fire a damage event and no health loss was observed"
+                            + " (invulnerability frame or other rejection)"));
         }
     }
 
@@ -227,19 +266,30 @@ public final class PaperCombatTargetAdapter implements CombatTargetAdapter, List
 
     /**
      * Observes Paper damage events while a damage call has an active capture.
-     * Only records the first matching event for the target with the requested
-     * original damage.
+     * Only records events for the active target; correlation matching and
+     * ambiguity handling are performed by {@link DamageEventCapture}. Never
+     * mutates or cancels the event.
      */
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = false)
     public void onEntityDamage(EntityDamageEvent event) {
-        EventCapture capture = activeCapture.get();
+        DamageEventCapture capture = activeCapture.get();
         if (capture == null) {
             return;
         }
-        if (!capture.targetId.equals(event.getEntity().getUniqueId())) {
-            return;
+        try {
+            UUID targetId = event.getEntity().getUniqueId();
+            UUID eventCorrelation = null;
+            DamageSource source = event.getDamageSource();
+            if (source != null && source.getDamageContext() != null) {
+                eventCorrelation = source.getDamageContext()
+                        .get(CORRELATION_POINTER)
+                        .orElse(null);
+            }
+            capture.observe(
+                    targetId, eventCorrelation, event.isCancelled(), event.getFinalDamage());
+        } catch (RuntimeException ignored) {
+            // Observation must never alter Paper damage handling.
         }
-        capture.record(event);
     }
 
     @Override
@@ -262,77 +312,87 @@ public final class PaperCombatTargetAdapter implements CombatTargetAdapter, List
         return text;
     }
 
-    private static final class EventCapture {
-        private final UUID targetId;
-        private boolean observed;
-        private boolean cancelled;
-        private double finalDamage;
-
-        private EventCapture(UUID targetId) {
-            this.targetId = targetId;
-        }
-
-        private void record(EntityDamageEvent event) {
-            if (observed) {
-                return;
-            }
-            observed = true;
-            cancelled = event.isCancelled();
-            finalDamage = event.getFinalDamage();
-        }
-    }
-
     private final class PaperApplication {
         private final DamageRequest request;
         private final DamageCalculation calculation;
         private final Consumer<ApplicationOutcome> completion;
-        private final AtomicBoolean completed = new AtomicBoolean();
-        private final AtomicBoolean cancelled = new AtomicBoolean();
+        private final UUID correlationId;
+        private final Object stateLock = new Object();
+        private boolean cancelled;
+        private boolean finished;
+        private boolean entityScheduled;
+        private boolean damageDispatched;
         private volatile ScheduledTask globalTask;
         private volatile ScheduledTask entityTask;
 
         private PaperApplication(
                 DamageRequest request,
                 DamageCalculation calculation,
-                Consumer<ApplicationOutcome> completion) {
+                Consumer<ApplicationOutcome> completion,
+                UUID correlationId) {
             this.request = request;
             this.calculation = calculation;
             this.completion = completion;
+            this.correlationId = correlationId;
         }
 
         private boolean isStopped() {
-            return cancelled.get() || completed.get();
+            synchronized (stateLock) {
+                return cancelled || finished;
+            }
+        }
+
+        private boolean beginEntitySchedule() {
+            synchronized (stateLock) {
+                if (cancelled || finished || entityScheduled) {
+                    return false;
+                }
+                entityScheduled = true;
+                return true;
+            }
+        }
+
+        private boolean beginDamageDispatch() {
+            synchronized (stateLock) {
+                if (cancelled || finished || damageDispatched) {
+                    return false;
+                }
+                damageDispatched = true;
+                return true;
+            }
         }
 
         private void setGlobalTask(ScheduledTask task) {
             globalTask = task;
-            if (task != null && cancelled.get()) {
+            if (task != null && isStopped()) {
                 cancelSafely(task);
             }
         }
 
         private void setEntityTask(ScheduledTask task) {
             entityTask = task;
-            if (task != null && cancelled.get()) {
+            if (task != null && isStopped()) {
                 cancelSafely(task);
             }
         }
 
         private void finish(ApplicationOutcome outcome) {
-            if (!completed.compareAndSet(false, true)) {
-                return;
+            synchronized (stateLock) {
+                if (cancelled || finished) {
+                    return;
+                }
+                finished = true;
             }
             activeApplications.remove(this);
-            if (cancelled.get()) {
-                return;
-            }
             completion.accept(outcome);
         }
 
         private void cancel() {
-            cancelled.set(true);
-            if (!completed.compareAndSet(false, true)) {
-                return;
+            synchronized (stateLock) {
+                if (cancelled || finished) {
+                    return;
+                }
+                cancelled = true;
             }
             activeApplications.remove(this);
             cancelSafely(globalTask);

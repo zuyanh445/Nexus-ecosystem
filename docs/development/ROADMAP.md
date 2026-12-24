@@ -14,18 +14,18 @@ Evidence: `./gradlew clean build --no-daemon --console=plain` passed on Java 25.
 
 ## M2 — NexusCombat + NexusMobs (P1) — In progress (2026-12-20)
 
-M2 is split into two implementation gates to avoid building mobs against an unstable combat contract:
+M2 is split into two gates, M2a (M2.1) NexusCombat foundation and M2b (M2.2) NexusMobs foundation, to avoid building mobs against an unstable combat contract. The accepted authority is [ADR-003-m2-combat-mobs-foundation.md](../decisions/ADR-003-m2-combat-mobs-foundation.md); the former duplicate pipeline draft is now non-authoritative [M2-COMBAT-PIPELINE-IMPLEMENTATION-NOTES.md](../decisions/M2-COMBAT-PIPELINE-IMPLEMENTATION-NOTES.md).
 
-### M2.1 — NexusCombat foundation — Implemented (2026-12-20)
-- Paper-free damage request/result/profile contracts in `nexus-api`.
-- Deterministic pure damage calculation with stable modifier ordering, caps and finite-value validation.
-- Separate Paper application adapter and truthful applied-result semantics.
-- Strict YAML combat profiles and last-known-good reload.
+### M2a (M2.1) — NexusCombat foundation — Implemented (2026-12-20; M2a acceptance completed 2026-12-22)
+- Paper-free damage request/result/profile contracts in `nexus-api`, including opt-in critical strikes and request penetration with compatibility constructor overloads.
+- Deterministic pure damage calculation with stable modifier ordering, critical stage between multiplicative modifiers and mitigation, penetration-aware armor/resistance, caps and finite-value validation.
+- Separate Paper application adapter with correlated event capture, listener modification/cancellation handling, honest no-event/no-health-loss outcomes, at-most-once dispatch and double-application prevention.
+- Strict YAML combat profiles (including optional critical configuration) and last-known-good reload.
 - Unit tests, service lifecycle tests and Paper staging tests.
 
-Evidence: `./gradlew clean build --no-daemon --console=plain` passed on Java 25.0.5.1+2 with 183 tests (28 `nexus-common`, 47 `nexus-core`, 37 `nexus-skills`, 71 `nexus-combat`; 0 failed/errored/skipped). `nexus-combat-0.1.0-SNAPSHOT.jar` is a separate 396,856-byte plugin JAR with relocated SnakeYAML Engine, no `nexus-api`/Paper/Bukkit/SLF4J/unrelocated SnakeYAML classes, and correct `paper-plugin.yml`/`nexus-module.yml`. Disposable Paper 26.3-277 staging with NexusCore loaded NexusCombat, resolved `nexus:combat`, verified calculation, real and listener-modified/cancelled damage application, unavailable targets, failed reload preservation, recovery reload, event observation, service removal on disable and clean shutdown (22 probe checks, `failures=0`, no errors). `NEXUS_CUSTOM` is calculation-only; `apply()` rejects it. ADR-003 pipeline remains Proposed with implementation adjustments recorded. See [NEXUS_COMBAT.md](../modules/NEXUS_COMBAT.md) and `DEVELOPMENT_LOG.md`.
+Evidence: `./gradlew clean build --no-daemon --console=plain` passed on Java 25.0.5.1+2 with 218 tests (28 `nexus-common`, 47 `nexus-core`, 37 `nexus-skills`, 106 `nexus-combat`; 0 failed/errored/skipped); targeted `./gradlew :nexus-combat:test --rerun-tasks --no-daemon --console=plain` passed all 106. `nexus-combat-0.1.0-SNAPSHOT.jar` is a separate 406,976-byte plugin JAR (305 entries, 250 classes) with relocated SnakeYAML Engine, no `nexus-api`/Paper/Bukkit/SLF4J/unrelocated SnakeYAML classes, and validated `paper-plugin.yml`/`nexus-module.yml` metadata. Disposable Paper 26.3-277 staging with NexusCore loaded NexusCombat, resolved `nexus:combat`, verified critical/penetration calculation, deterministic roll, normal and listener-modified/cancelled damage application, unavailable/invalid targets, invulnerability-frame outcome, repeated requests, nested same-entity correlation, failed reload preservation, recovery reload, event counts, pending shutdown failure, service removal on disable and clean shutdown (28 probe checks, `failures=0`, exit code 0, no errors). `NEXUS_CUSTOM` is calculation-only; `apply()` rejects it. See [NEXUS_COMBAT.md](../modules/NEXUS_COMBAT.md) and `DEVELOPMENT_LOG.md`.
 
-### M2.2 — NexusMobs foundation — Planned
+### M2b (M2.2) — NexusMobs foundation — Planned
 - Strict custom mob definitions and bounded spawning.
 - PDC identity and runtime lifecycle tracking.
 - Attributes, equipment and vanilla drop tables.
@@ -34,7 +34,7 @@ Evidence: `./gradlew clean build --no-daemon --console=plain` passed on Java 25.
 
 M2 exit: clean build, all tests pass, separate NexusCombat and NexusMobs JARs load with NexusCore on staging, combat application semantics are verified, a configured mob spawns and cleans up, a boss phase transition works, and optional Skills/Combat integration is verified.
 
-M2.1 NexusCombat verification is complete; M2.2 NexusMobs remains Planned and NexusMobs is not implemented. The M2 contract baseline is in `docs/modules/NEXUS_COMBAT.md` and `docs/modules/NEXUS_MOBS.md`.
+M2a NexusCombat verification is complete; M2b (M2.2) NexusMobs remains Planned and NexusMobs is not implemented. The M2 contract baseline is in `docs/modules/NEXUS_COMBAT.md` and `docs/modules/NEXUS_MOBS.md`.
 
 ## M3 — NexusItems (P2)
 Item registry, PDC identity, stats/rarity, Skills abilities, persistence tests.

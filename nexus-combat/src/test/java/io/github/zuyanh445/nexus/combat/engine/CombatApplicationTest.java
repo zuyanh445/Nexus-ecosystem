@@ -186,6 +186,16 @@ class CombatApplicationTest {
             assertEquals("entity retired", failed.reason());
             assertNull(failed.eventAdjustedAmount());
             assertNull(failed.observedHealthDelta());
+
+            CompletableFuture<DamageResult> ambiguousFuture = fixture.engine.apply(request());
+            fixture.adapter.completeLast(ApplicationOutcome.failed(
+                    "Paper damage event attribution was ambiguous", 1.5));
+            DamageResult ambiguous = ambiguousFuture.get(1, SECONDS);
+            assertEquals(DamageResult.Status.FAILED, ambiguous.status());
+            assertNotNull(ambiguous.calculation());
+            assertEquals("Paper damage event attribution was ambiguous", ambiguous.reason());
+            assertNull(ambiguous.eventAdjustedAmount());
+            assertEquals(1.5, ambiguous.observedHealthDelta());
         }
     }
 
