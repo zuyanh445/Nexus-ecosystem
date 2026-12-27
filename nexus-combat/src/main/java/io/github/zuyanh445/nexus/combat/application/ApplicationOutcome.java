@@ -48,4 +48,10 @@ public record ApplicationOutcome(
     public static ApplicationOutcome failed(String reason) {
         return new ApplicationOutcome(DamageResult.Status.FAILED, null, null, reason);
     }
+
+    /** Failure that preserves an observed health delta when the event outcome is ambiguous. */
+    public static ApplicationOutcome failed(String reason, Double observedHealthDelta) {
+        return new ApplicationOutcome(
+                DamageResult.Status.FAILED, null, observedHealthDelta, reason);
+    }
 }

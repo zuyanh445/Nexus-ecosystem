@@ -151,6 +151,12 @@ class CombatModuleLifecycleTest {
             }
 
             @Override
+            public io.github.zuyanh445.nexus.api.combat.CombatRegistration registerPreApplicationInterceptor(
+                    io.github.zuyanh445.nexus.api.combat.PreApplicationInterceptor interceptor) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
             public CompletableFuture<ProfileReloadResult> reloadProfiles() {
                 return CompletableFuture.completedFuture(
                         new ProfileReloadResult(true, 0, java.util.List.of()));

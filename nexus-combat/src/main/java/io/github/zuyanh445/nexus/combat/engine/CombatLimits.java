@@ -15,6 +15,7 @@ package io.github.zuyanh445.nexus.combat.engine;
  * @param maxProfileCodePoints maximum YAML code points parsed from one profile file
  * @param maxProfileAliases maximum YAML collection aliases allowed per profile file
  * @param maxQueuedProfileTasks maximum queued profile load or reload tasks
+ * @param maxInterceptors maximum active pre-application interceptors
  */
 public record CombatLimits(
         int maxModifiers,
@@ -25,7 +26,8 @@ public record CombatLimits(
         int maxProfileFileBytes,
         int maxProfileCodePoints,
         int maxProfileAliases,
-        int maxQueuedProfileTasks) {
+        int maxQueuedProfileTasks,
+        int maxInterceptors) {
 
     public CombatLimits {
         requirePositive("maxModifiers", maxModifiers);
@@ -39,11 +41,31 @@ public record CombatLimits(
             throw new IllegalArgumentException("maxProfileAliases must not be negative");
         }
         requirePositive("maxQueuedProfileTasks", maxQueuedProfileTasks);
+        requirePositive("maxInterceptors", maxInterceptors);
+    }
+
+    /**
+     * Creates limits with the pre-interceptor constructor contract: the
+     * interceptor limit defaults to {@code 64}.
+     */
+    public CombatLimits(
+            int maxModifiers,
+            int maxDamageTypes,
+            int maxProfiles,
+            int maxPendingApplications,
+            int maxProfileFiles,
+            int maxProfileFileBytes,
+            int maxProfileCodePoints,
+            int maxProfileAliases,
+            int maxQueuedProfileTasks) {
+        this(maxModifiers, maxDamageTypes, maxProfiles, maxPendingApplications,
+                maxProfileFiles, maxProfileFileBytes, maxProfileCodePoints,
+                maxProfileAliases, maxQueuedProfileTasks, 64);
     }
 
     /** Returns the M2.1 defaults. */
     public static CombatLimits defaults() {
-        return new CombatLimits(256, 64, 64, 128, 64, 64 * 1024, 64 * 1024, 20, 16);
+        return new CombatLimits(256, 64, 64, 128, 64, 64 * 1024, 64 * 1024, 20, 16, 64);
     }
 
     private static void requirePositive(String name, int value) {

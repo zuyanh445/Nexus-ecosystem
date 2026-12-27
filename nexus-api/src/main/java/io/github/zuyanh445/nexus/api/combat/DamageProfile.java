@@ -21,12 +21,14 @@ import java.util.regex.Pattern;
  * @param armor non-negative finite flat armor value
  * @param resistances per-damage-type resistance fractions in {@code [0, 1]}
  * @param limits global and per-type damage caps
+ * @param critical profile critical-strike configuration; never null and disabled by default
  */
 public record DamageProfile(
         String id,
         double armor,
         Map<DamageType, Double> resistances,
-        DamageLimits limits) {
+        DamageLimits limits,
+        CriticalStrike critical) {
 
     /** Built-in default profile ID. */
     public static final String DEFAULT_ID = DamageRequest.DEFAULT_PROFILE_ID;
@@ -66,6 +68,16 @@ public record DamageProfile(
         }
         resistances = Collections.unmodifiableMap(copy);
         Objects.requireNonNull(limits, "limits");
+        Objects.requireNonNull(critical, "critical");
+    }
+
+    /** Creates a profile with critical strikes disabled (pre-critical constructor contract). */
+    public DamageProfile(
+            String id,
+            double armor,
+            Map<DamageType, Double> resistances,
+            DamageLimits limits) {
+        this(id, armor, resistances, limits, CriticalStrike.DISABLED);
     }
 
     /** Returns the resistance fraction for a damage type, or 0 when none is configured. */

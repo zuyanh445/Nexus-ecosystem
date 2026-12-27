@@ -159,6 +159,70 @@ class CombatProfileReloadTest {
     }
 
     @Test
+    void criticalProfileReloadIsAtomicAndPreservesLastKnownGood() throws Exception {
+        Path dir = tempDir.resolve("profiles");
+        Files.createDirectories(dir);
+        Path profileFile = dir.resolve("staging.yml");
+        Files.writeString(profileFile, """
+                schema-version: 1
+                id: nexus:staging
+                armor: 10.0
+                resistances:
+                  fire: 0.25
+                critical:
+                  enabled: true
+                  chance: 1.0
+                  multiplier: 2.0
+                """);
+        try (EngineFixture fixture = new EngineFixture()) {
+            assertTrue(fixture.engine.start(dir).get(5, SECONDS).success());
+            Map<String, DamageProfile> before = fixture.engine.profiles();
+            DamageCalculation critical = fixture.engine.calculate(request("nexus:staging"));
+            assertTrue(critical.valid(), critical::reason);
+            assertTrue(critical.critical().triggered());
+            // 100 * 2 = 200; - 10 = 190; * (1 - 0.25) = 142.5
+            assertEquals(142.5, critical.finalAmount(), 1.0e-9);
+
+            Files.writeString(profileFile, """
+                    schema-version: 1
+                    id: nexus:staging
+                    critical:
+                      enabled: true
+                      chance: 0.5
+                      multiplier: 99.0
+                    unknown: true
+                    """);
+            ProfileReloadResult failed = fixture.engine.reloadProfiles().get(5, SECONDS);
+            assertFalse(failed.success());
+            assertEquals(2, failed.profileCount());
+            assertTrue(failed.errors().stream().anyMatch(error -> error.contains("critical.multiplier")));
+            assertSame(before, fixture.engine.profiles());
+            assertEquals(142.5, fixture.engine.calculate(request("nexus:staging")).finalAmount(), 1.0e-9);
+
+            Files.writeString(profileFile, """
+                    schema-version: 1
+                    id: nexus:staging
+                    armor: 10.0
+                    resistances:
+                      fire: 0.25
+                    critical:
+                      enabled: true
+                      chance: 0.0
+                      multiplier: 3.0
+                    """);
+            ProfileReloadResult reloaded = fixture.engine.reloadProfiles().get(5, SECONDS);
+            assertTrue(reloaded.success(), () -> "errors: " + reloaded.errors());
+            DamageCalculation after = fixture.engine.calculate(request("nexus:staging"));
+            assertTrue(after.valid(), after::reason);
+            assertTrue(after.critical().enabled());
+            assertFalse(after.critical().triggered());
+            assertNotSame(before, fixture.engine.profiles());
+            // 100 - 10 = 90; * 0.75 = 67.5; zero chance prevents critical.
+            assertEquals(67.5, after.finalAmount(), 1.0e-9);
+        }
+    }
+
+    @Test
     void concurrentCalculationsRemainConsistentDuringReloads() throws Exception {
         Path dir = tempDir.resolve("profiles");
         Files.createDirectories(dir);

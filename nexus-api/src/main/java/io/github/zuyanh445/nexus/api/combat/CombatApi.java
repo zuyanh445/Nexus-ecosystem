@@ -25,13 +25,29 @@ public interface CombatApi {
     ServiceKey<CombatApi> SERVICE_KEY = ServiceKey.of("nexus", "combat", CombatApi.class);
 
     /**
+     * Elapsed-time acceptance limit in milliseconds for one pre-application
+     * decision. This is not a timeout and cannot interrupt or stop an
+     * interceptor. Interceptors run synchronously on the {@code apply} caller
+     * thread; the engine checks elapsed time before and after each interceptor
+     * returns and fails closed with a {@code FAILED} result when the limit is
+     * exceeded, so the adapter is never called. A handler that blocks keeps
+     * the caller thread blocked until it returns.
+     */
+    long PRE_APPLICATION_DECISION_ELAPSED_LIMIT_MILLIS = 50L;
+
+    /**
      * Calculates damage without touching Paper.
      *
      * <p>The calculation uses an immutable snapshot of the active damage type,
      * modifier and profile registries. Invalid or unsupported input returns a
      * rejected {@link DamageCalculation}; modifier failures and invalid
      * modifier output also return a rejected calculation and never propagate
-     * invalid arithmetic.</p>
+     * invalid arithmetic. Configured critical strikes use a deterministic roll
+     * derived from the immutable request, so identical requests and snapshots
+     * produce identical results. Penetration reduces only profile armor and
+     * resistance during {@link DamageMitigationMode#NEXUS_CUSTOM} calculation.
+     * Critical calculation runs after additive and multiplicative modifiers
+     * and before mitigation, penetration and caps.</p>
      *
      * <p>Publishes an immutable {@link DamageCalculationEvent} synchronously on
      * the caller's thread when the engine is running.</p>
@@ -55,6 +71,21 @@ public interface CombatApi {
      * Application uses Paper's normal damage path, so vanilla armor, potion
      * effects, invulnerability and other listeners may still change or cancel
      * the result.</p>
+     *
+     * <p>After a valid calculation, registered
+     * {@link PreApplicationInterceptor}s are evaluated once, synchronously on
+     * the calling thread, before any target adapter call. A veto completes
+     * the future with {@link DamageResult.Status#VETOED} and a reason naming
+     * the vetoing interceptor; no Paper damage is dispatched. Interceptors
+     * are synchronous callbacks on the caller thread and must return quickly;
+     * the elapsed-time limit is only checked after a handler returns and is
+     * not a hard timeout. A handler that blocks or never returns keeps the
+     * calling thread blocked. An interceptor exception, null decision or
+     * decision that exceeds
+     * {@link #PRE_APPLICATION_DECISION_ELAPSED_LIMIT_MILLIS} completes with
+     * {@link DamageResult.Status#FAILED} and no damage. Veto and interceptor
+     * failure are distinct from Paper event cancellation, which remains
+     * {@link DamageResult.Status#CANCELLED}.</p>
      *
      * @throws NullPointerException if {@code request} is null
      */
@@ -107,6 +138,32 @@ public interface CombatApi {
      *     duplicate, or the registration limit is reached
      */
     CombatRegistration registerModifier(DamageModifier modifier);
+
+    /**
+     * Registers a bounded pre-application interceptor.
+     *
+     * <p>Interceptors are ordered by ascending priority, then ascending
+     * namespaced ID. For each application request that produces a valid
+     * calculation in a supported mitigation mode, interceptors are evaluated
+     * once on the {@code apply} caller thread before any target adapter call.
+     * The first veto stops evaluation and returns a {@code VETOED} result;
+     * later interceptors are not called. An interceptor exception, null
+     * decision or elapsed time over the decision elapsed-time limit fails
+     * closed with a {@code FAILED} result. Interceptors run without holding
+     * engine locks and must not block, sleep, wait or perform Paper entity
+     * work off-thread; the elapsed-time limit cannot interrupt a blocked
+     * handler.</p>
+     *
+     * <p>Duplicate IDs, registrations after close and registrations beyond the
+     * interceptor limit are rejected. The handle removes only this
+     * registration.</p>
+     *
+     * @return a closeable handle that removes only this registration
+     * @throws NullPointerException if {@code interceptor} is null
+     * @throws IllegalStateException if the engine is closed, the ID is a
+     *     duplicate, or the registration limit is reached
+     */
+    CombatRegistration registerPreApplicationInterceptor(PreApplicationInterceptor interceptor);
 
     /**
      * Reloads combat profiles asynchronously from the profiles directory.

@@ -7,7 +7,10 @@ package io.github.zuyanh445.nexus.api.combat;
  * In all modes Paper's normal damage path still applies its own armor, potion
  * effects, invulnerability checks and listener cancellation. TRUE damage
  * bypasses only Nexus custom mitigation; it never bypasses Paper cancellation,
- * target availability checks, protection listeners or server safety rules.</p>
+ * target availability checks, protection listeners or server safety rules.
+ * Request penetration reduces only Nexus profile armor and resistance in
+ * {@link #NEXUS_CUSTOM} calculation; it never reduces mitigation-stage
+ * modifiers or Paper vanilla mitigation.</p>
  */
 public enum DamageMitigationMode {
 
@@ -28,8 +31,10 @@ public enum DamageMitigationMode {
     BYPASS_CUSTOM_MITIGATION,
 
     /**
-     * Applies Nexus profile armor and resistance plus registered
-     * mitigation-stage modifiers during pure calculation.
+     * Applies Nexus profile armor and resistance (after request penetration)
+     * plus registered mitigation-stage modifiers during pure calculation.
+     * Registered mitigation-stage modifiers run first, then effective armor is
+     * subtracted, then effective resistance is applied.
      *
      * <p>This mode is calculation-only in M2.1. {@link CombatApi#apply}
      * rejects it with {@link DamageResult.Status#INVALID} because no Paper
