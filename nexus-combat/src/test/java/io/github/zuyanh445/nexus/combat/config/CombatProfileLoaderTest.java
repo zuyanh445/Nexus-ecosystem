@@ -75,9 +75,14 @@ class CombatProfileLoaderTest {
     }
 
     private void assertRejected(Path dir, String yaml, String... fragments) throws IOException {
+        assertRejected(dir, builtInTypes(), yaml, fragments);
+    }
+
+    private void assertRejected(Path dir, Set<DamageType> supported, String yaml, String... fragments)
+            throws IOException {
         write(dir, "profile.yml", yaml);
         ProfileLoadOutcome outcome = new CombatProfileLoader(CombatLimits.defaults())
-                .loadDirectory(dir, builtInTypes());
+                .loadDirectory(dir, supported);
         assertFalse(outcome.success(), "expected rejection but got profiles: " + outcome.profiles());
         assertNull(outcome.profiles());
         assertFalse(outcome.errors().isEmpty());
@@ -271,6 +276,35 @@ class CombatProfileLoaderTest {
                     " fire ": 8.0
                 """, "limits.type-minimums", "duplicate key for damage type 'FIRE'",
                 "already defined by 'fire'");
+    }
+
+    @Test
+    void rejectsDuplicateNormalizedCustomDamageTypeKeys() throws IOException {
+        DamageType custom = new DamageType("example:void");
+        Set<DamageType> supported = builtInTypes();
+        supported.add(custom);
+
+        assertRejected(caseDir(tempDir, 0), supported, """
+                schema-version: 1
+                id: nexus:duplicate_custom_caps
+                limits:
+                  type-caps:
+                    example:void: 100.0
+                    EXAMPLE:VOID: 250.0
+                """, "profile.yml: limits.type-caps.EXAMPLE:VOID",
+                "duplicate key for damage type 'example:void'",
+                "already defined by 'example:void'");
+
+        assertRejected(caseDir(tempDir, 1), supported, """
+                schema-version: 1
+                id: nexus:duplicate_custom_minimums
+                limits:
+                  type-minimums:
+                    example:void: 5.0
+                    EXAMPLE:VOID: 10.0
+                """, "profile.yml: limits.type-minimums.EXAMPLE:VOID",
+                "duplicate key for damage type 'example:void'",
+                "already defined by 'example:void'");
     }
 
     @Test
