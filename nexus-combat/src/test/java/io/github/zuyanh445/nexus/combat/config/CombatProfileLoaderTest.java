@@ -75,9 +75,14 @@ class CombatProfileLoaderTest {
     }
 
     private void assertRejected(Path dir, String yaml, String... fragments) throws IOException {
+        assertRejected(dir, builtInTypes(), yaml, fragments);
+    }
+
+    private void assertRejected(Path dir, Set<DamageType> supported, String yaml, String... fragments)
+            throws IOException {
         write(dir, "profile.yml", yaml);
         ProfileLoadOutcome outcome = new CombatProfileLoader(CombatLimits.defaults())
-                .loadDirectory(dir, builtInTypes());
+                .loadDirectory(dir, supported);
         assertFalse(outcome.success(), "expected rejection but got profiles: " + outcome.profiles());
         assertNull(outcome.profiles());
         assertFalse(outcome.errors().isEmpty());
@@ -244,6 +249,62 @@ class CombatProfileLoaderTest {
                 schema-version: 1
                 id: nexus:two
                 """, "profile.yml", "invalid YAML");
+        assertRejected(caseDir(tempDir, 5), """
+                schema-version: 1
+                id: nexus:test
+                limits:
+                  type-caps:
+                    fire: 100.0
+                    FIRE: 200.0
+                """, "limits.type-caps.FIRE", "duplicate key for damage type 'FIRE'",
+                "already defined by 'fire'");
+        assertRejected(caseDir(tempDir, 6), """
+                schema-version: 1
+                id: nexus:test
+                limits:
+                  type-minimums:
+                    'true': 5.0
+                    'TRUE': 8.0
+                """, "limits.type-minimums.TRUE", "duplicate key for damage type 'TRUE'",
+                "already defined by 'true'");
+        assertRejected(caseDir(tempDir, 7), """
+                schema-version: 1
+                id: nexus:test
+                limits:
+                  type-minimums:
+                    fire: 5.0
+                    " fire ": 8.0
+                """, "limits.type-minimums", "duplicate key for damage type 'FIRE'",
+                "already defined by 'fire'");
+    }
+
+    @Test
+    void rejectsDuplicateNormalizedCustomDamageTypeKeys() throws IOException {
+        DamageType custom = new DamageType("example:void");
+        Set<DamageType> supported = builtInTypes();
+        supported.add(custom);
+
+        assertRejected(caseDir(tempDir, 0), supported, """
+                schema-version: 1
+                id: nexus:duplicate_custom_caps
+                limits:
+                  type-caps:
+                    example:void: 100.0
+                    EXAMPLE:VOID: 250.0
+                """, "profile.yml: limits.type-caps.EXAMPLE:VOID",
+                "duplicate key for damage type 'example:void'",
+                "already defined by 'example:void'");
+
+        assertRejected(caseDir(tempDir, 1), supported, """
+                schema-version: 1
+                id: nexus:duplicate_custom_minimums
+                limits:
+                  type-minimums:
+                    example:void: 5.0
+                    EXAMPLE:VOID: 10.0
+                """, "profile.yml: limits.type-minimums.EXAMPLE:VOID",
+                "duplicate key for damage type 'example:void'",
+                "already defined by 'example:void'");
     }
 
     @Test
@@ -361,6 +422,21 @@ class CombatProfileLoaderTest {
                     example:void: 100.0
                     'true': 200.0
                 """);
+        write(dir, "normalized.yml", """
+                schema-version: 1
+                id: nexus:normalized
+                limits:
+                  max-damage: 500.0
+                  type-minimums:
+                    Fire: 10.0
+                    " ice ": 15.0
+                    'True': 20.0
+                    Example:Void: 30.0
+                  type-caps:
+                    FIRE: 100.0
+                    'TRUE': 200.0
+                    EXAMPLE:VOID: 150.0
+                """);
         ProfileLoadOutcome outcome = new CombatProfileLoader(CombatLimits.defaults())
                 .loadDirectory(dir, supported);
         assertTrue(outcome.success(), () -> "errors: " + outcome.errors());
@@ -369,6 +445,14 @@ class CombatProfileLoaderTest {
         assertEquals(100.0, profile.limits().capFor(custom));
         assertEquals(200.0, profile.limits().capFor(DamageType.TRUE));
         assertEquals(500.0, profile.limits().capFor(DamageType.FIRE));
+        DamageProfile normalized = outcome.profiles().get("nexus:normalized");
+        assertEquals(10.0, normalized.limits().minimumFor(DamageType.FIRE));
+        assertEquals(100.0, normalized.limits().capFor(DamageType.FIRE));
+        assertEquals(15.0, normalized.limits().minimumFor(DamageType.ICE));
+        assertEquals(20.0, normalized.limits().minimumFor(DamageType.TRUE));
+        assertEquals(200.0, normalized.limits().capFor(DamageType.TRUE));
+        assertEquals(30.0, normalized.limits().minimumFor(custom));
+        assertEquals(150.0, normalized.limits().capFor(custom));
     }
 
     @Test

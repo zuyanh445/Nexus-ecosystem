@@ -15,6 +15,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -353,6 +354,7 @@ public final class CombatProfileLoader {
         }
 
         Map<DamageType, Double> typeCaps = new LinkedHashMap<>();
+        Map<DamageType, String> capKeys = new LinkedHashMap<>();
         if (limitMap.containsKey("type-caps")) {
             Object rawCaps = limitMap.get("type-caps");
             if (!(rawCaps instanceof Map<?, ?> capMap)) {
@@ -366,10 +368,19 @@ public final class CombatProfileLoader {
                     }
                     String path = "limits.type-caps." + key;
                     DamageType type = resolveTypeKey(
-                            fileName, path, key, true, supportedById, errors);
+                            fileName, path, key, normalizeTypeKey(key), true,
+                            supportedById, errors);
                     if (type == null) {
                         continue;
                     }
+                    String previousKey = capKeys.get(type);
+                    if (previousKey != null) {
+                        addError(errors, formatError(fileName, path,
+                                "duplicate key for damage type '" + type.id()
+                                        + "' (already defined by '" + previousKey + "')"));
+                        continue;
+                    }
+                    capKeys.put(type, key);
                     Object rawValue = entry.getValue();
                     if (!(rawValue instanceof Number number)) {
                         addError(errors, formatError(fileName, path, "must be a number"));
@@ -386,6 +397,7 @@ public final class CombatProfileLoader {
             }
         }
         Map<DamageType, Double> typeMinimums = new LinkedHashMap<>();
+        Map<DamageType, String> minimumKeys = new LinkedHashMap<>();
         if (limitMap.containsKey("type-minimums")) {
             Object rawMinimums = limitMap.get("type-minimums");
             if (!(rawMinimums instanceof Map<?, ?> minimumMap)) {
@@ -399,10 +411,19 @@ public final class CombatProfileLoader {
                     }
                     String path = "limits.type-minimums." + key;
                     DamageType type = resolveTypeKey(
-                            fileName, path, key, true, supportedById, errors);
+                            fileName, path, key, normalizeTypeKey(key), true,
+                            supportedById, errors);
                     if (type == null) {
                         continue;
                     }
+                    String previousKey = minimumKeys.get(type);
+                    if (previousKey != null) {
+                        addError(errors, formatError(fileName, path,
+                                "duplicate key for damage type '" + type.id()
+                                        + "' (already defined by '" + previousKey + "')"));
+                        continue;
+                    }
+                    minimumKeys.put(type, key);
                     Object rawValue = entry.getValue();
                     if (!(rawValue instanceof Number number)) {
                         addError(errors, formatError(fileName, path, "must be a number"));
@@ -433,7 +454,18 @@ public final class CombatProfileLoader {
             boolean allowTrue,
             Map<String, DamageType> supportedById,
             List<String> errors) {
-        if (key.equalsIgnoreCase("true")) {
+        return resolveTypeKey(fileName, path, key, key, allowTrue, supportedById, errors);
+    }
+
+    private DamageType resolveTypeKey(
+            String fileName,
+            String path,
+            String displayKey,
+            String resolvedKey,
+            boolean allowTrue,
+            Map<String, DamageType> supportedById,
+            List<String> errors) {
+        if (resolvedKey.equalsIgnoreCase("true")) {
             if (allowTrue) {
                 return DamageType.TRUE;
             }
@@ -441,16 +473,21 @@ public final class CombatProfileLoader {
                     "TRUE damage cannot have a resistance entry"));
             return null;
         }
-        DamageType builtIn = BUILT_IN_KEYS.get(key);
+        DamageType builtIn = BUILT_IN_KEYS.get(resolvedKey);
         if (builtIn != null) {
             return builtIn;
         }
-        DamageType custom = supportedById.get(key);
+        DamageType custom = supportedById.get(resolvedKey);
         if (custom != null && !custom.isBuiltIn()) {
             return custom;
         }
-        addError(errors, formatError(fileName, path, "unsupported damage type '" + key + "'"));
+        addError(errors, formatError(fileName, path,
+                "unsupported damage type '" + displayKey + "'"));
         return null;
+    }
+
+    private static String normalizeTypeKey(String key) {
+        return key.strip().toLowerCase(Locale.ROOT);
     }
 
     private static String requireString(
