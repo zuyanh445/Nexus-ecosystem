@@ -1,6 +1,6 @@
 # Architecture
 
-**Status: Approved target design; M0 foundation, M1 NexusSkills and M2.1 NexusCombat implemented.**
+**Status: Approved target design; M0 foundation, M1 NexusSkills, M2.1 NexusCombat and M2.2-1 NexusMobs public API/Paper-free core implemented.**
 
 ## Layers
 1. nexus-api: public interfaces and shared domain contracts.
@@ -12,7 +12,7 @@
 
 Each deployable module is a separate JAR and follows Paper's normal plugin lifecycle. NexusCore is a required dependency for Nexus gameplay modules. Do not build a custom loader that bypasses Paper or force-enables/disables plugins.
 
-M0 implements the four foundation Gradle projects; `nexus-core` is the deployable core plugin JAR and `nexus-paper` is a library. M1 adds the fifth Gradle project, `nexus-skills`, as a separate deployable Paper plugin JAR with Paper-free public contracts in `nexus-api` and Paper adapters inside `nexus-skills`. M2.1 adds `nexus-combat` as a separate deployable Paper plugin JAR with Paper-free combat contracts in `nexus-api` and Paper adapters inside `nexus-combat`; `NEXUS_CUSTOM` mitigation is calculation-only and `apply()` rejects it. The exact Paper plugin dependency and classloading contract is in [PACKAGING_AND_CLASSLOADING.md](PACKAGING_AND_CLASSLOADING.md). NexusMobs and other gameplay modules are planned for later milestones.
+M0 implements the four foundation Gradle projects; `nexus-core` is the deployable core plugin JAR and `nexus-paper` is a library. M1 adds the fifth Gradle project, `nexus-skills`, as a separate deployable Paper plugin JAR with Paper-free public contracts in `nexus-api` and Paper adapters inside `nexus-skills`. M2.1 adds `nexus-combat` as a separate deployable Paper plugin JAR with Paper-free combat contracts in `nexus-api` and Paper adapters inside `nexus-combat`; `NEXUS_CUSTOM` mitigation is calculation-only and `apply()` rejects it. The exact Paper plugin dependency and classloading contract is in [PACKAGING_AND_CLASSLOADING.md](PACKAGING_AND_CLASSLOADING.md). M2.2-1 adds `nexus-mobs` as a separate deployable Paper plugin JAR with Paper-free mob contracts in `nexus-api` (`MobsApi` under `nexus:mobs`), a strict YAML definition loader with atomic reload, a Paper-free two-phase boss state machine and a weighted drop-table roller; its Paper runtime adapter (spawning, PDC identity, listeners, scheduling) belongs to M2.2-2 and is planned. Other gameplay modules are planned for later milestones.
 
 Modules declare stable IDs, versions, compatible Nexus API ranges and required/optional dependencies. Use public service interfaces and typed events. Avoid circular dependencies and private implementation access.
 

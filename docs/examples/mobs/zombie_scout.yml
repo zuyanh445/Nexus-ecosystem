@@ -1,0 +1,23 @@
+schema-version: 1
+id: nexus:zombie_scout
+entity-type: minecraft:zombie
+display-name: Zombie Scout
+attributes:
+  minecraft:max_health: 30.0
+  minecraft:movement_speed: 0.27
+  minecraft:attack_damage: 5.0
+  minecraft:armor: 2.0
+equipment:
+  main-hand: minecraft:iron_sword
+  head: minecraft:leather_helmet
+drops:
+  - id: nexus:rotten_flesh
+    item: minecraft:rotten_flesh
+    weight: 10.0
+    min-quantity: 1
+    max-quantity: 2
+  - id: nexus:iron_ingot
+    item: minecraft:iron_ingot
+    weight: 1.5
+    min-quantity: 1
+    max-quantity: 1

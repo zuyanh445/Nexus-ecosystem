@@ -1,6 +1,6 @@
 # Packaging and Classloading Contract
 
-**Status: Implemented and staging-verified for M0 NexusCore, M1 NexusSkills and M2.1 NexusCombat packaging and cross-plugin module loading.**
+**Status: Implemented for M0 NexusCore, M1 NexusSkills, M2.1 NexusCombat and M2.2-1 NexusMobs packaging; M0, M1 and M2.1 packaging and cross-plugin module loading are staging-verified.**
 
 ## Decision
 
@@ -29,6 +29,14 @@ In M2.1, NexusCombat is the second gameplay module JAR:
 - It contains no `io.github.zuyanh445.nexus.api` classes, no Paper/Bukkit classes, no SLF4J classes and no unrelocated `org/snakeyaml/` classes.
 - Its `paper-plugin.yml` declares the required `NexusCore` server dependency with `load: BEFORE` and `join-classpath: true`; its `nexus-module.yml` declares `id: nexus-combat`, API range `>=0.1.0 <0.2.0` and required `nexus-core`.
 - It registers `CombatApi` under `nexus:combat` through NexusCore's service registry and unregisters it during disable. It works without MythicMobs/MMOItems and without other gameplay modules.
+
+In M2.2-1, NexusMobs is the third gameplay module JAR:
+
+- `nexus-mobs-0.1.0-SNAPSHOT.jar` is a separate deployable Paper plugin. It compiles against `nexus-api` and Paper API as `compileOnly` and has no Gradle dependency on `nexus-core`, `nexus-combat`, `nexus-skills` or NexusItems.
+- It bundles its Paper-free mob core and plugin scaffold with SnakeYAML Engine 3.2 relocated to `io.github.zuyanh445.nexus.mobs.libs.snakeyaml.engine`.
+- It contains no `io.github.zuyanh445.nexus.api` classes, no Paper/Bukkit classes, no SLF4J classes and no unrelocated `org/snakeyaml/` classes.
+- Its `paper-plugin.yml` declares the required `NexusCore` server dependency with `load: BEFORE` and `join-classpath: true`; its `nexus-module.yml` declares `id: nexus-mobs`, API range `>=0.1.0 <0.2.0` and required `nexus-core`.
+- It registers `MobsApi` under `nexus:mobs` through NexusCore's service registry and unregisters it during disable. It works without MythicMobs/MMOItems and without other gameplay modules. Spawning and the Paper runtime adapter belong to M2.2-2.
 
 ## Gameplay modules
 
@@ -120,3 +128,5 @@ listener modification/cancellation, failed and recovered profile reloads, and
 confirmed the service was removed after NexusCombat disabled. NexusCombat loaded
 with no Paper/Bukkit API bundled in its JAR; see
 [NEXUS_COMBAT.md](../modules/NEXUS_COMBAT.md) for results.
+
+M2.2-1 packaging verification is offline only: `nexus-mobs-0.1.0-SNAPSHOT.jar` (373,512 bytes, 291 entries, 236 classes, SHA-256 `e67cd4df1b71a3cd86c3ea577bb08dd729d091b05d0ae77b2e4192f2e8eb92f4`) contains 0 `io/github/zuyanh445/nexus/api/` classes (the separate `nexus-api` JAR contains the 15 mobs API classes), 255 entries under relocated `io/github/zuyanh445/nexus/mobs/libs/snakeyaml/`, 0 unrelocated SnakeYAML entries, 0 Paper/Bukkit/SLF4J classes and 4 `META-INF/third-party/` entries; expanded metadata validated offline with `VALIDATION_ERRORS=[]`. M2.2-1 does not include runtime entity/Paper adapter behavior, so no Paper staging launch was run for this task; runtime staging verification belongs to M2.2-2.

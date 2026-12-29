@@ -1,6 +1,6 @@
 # Lifecycle
 
-**Status: Approved requirements; M0 NexusCore, M1 NexusSkills and M2.1 NexusCombat lifecycles implemented.**
+**Status: Approved requirements; M0 NexusCore, M1 NexusSkills, M2.1 NexusCombat and M2.2-1 NexusMobs lifecycles implemented.**
 
 NexusCore and every module JAR follow Paper's documented plugin lifecycle. Do not instantiate, force-enable or force-disable other Paper plugins.
 
@@ -28,6 +28,14 @@ NexusCore and every module JAR follow Paper's documented plugin lifecycle. Do no
 5. Snapshots are immutable; for each `apply`, the adapter resolves the target on the global-region scheduler, runs damage on the target's entity scheduler and completes the pending future with a truthful `DamageResult`. Pending capacity exhaustion fails explicitly without queueing work.
 6. On `onDisable`, `CombatModule.close()` closes the service registration first, then closes the engine: new calculations/applications/registrations fail, pending applications have handles cancelled and futures completed `FAILED` (`NexusCombat is disabled`), the adapter cancels active tasks and unregisters its listener, the profile executor closes with a bounded 1-second wait, and custom registries/profiles are cleared. Close is idempotent and logs `NexusCombat disabled.`.
 7. M2.1 registers no commands, permissions, standalone scheduled tasks or database resources.
+
+## M2.2-1 NexusMobs lifecycle
+1. Paper loads NexusMobs from `paper-plugin.yml` after NexusCore (`load: BEFORE`, required, `join-classpath: true`) and calls `onEnable` on the server thread.
+2. `onEnable` loads `NexusApi` from Paper's `ServicesManager`. If it is unavailable, NexusMobs logs an error and disables itself through Paper's plugin manager.
+3. NexusMobs creates `MobEngine` with `MobLimits.defaults()` and calls `MobModule.start()`. Start registers `MobsApi` under `nexus:mobs` and begins asynchronous initial loading of `plugins/NexusMobs/mobs` on the bounded `NexusMobs-Loader` worker. Start is idempotent; a registration or start failure closes partial state and disables the plugin.
+4. Loading parses and validates every `.yml` file on the worker and publishes one immutable catalog snapshot only when the whole candidate set is valid. The initial result logs the loaded definition count or validation errors. A failed initial load leaves the catalog empty; a failed later reload keeps the previous snapshot.
+5. `onDisable` calls `MobModule.close()`, which closes the service registration first, then closes the engine: reloads fail with `NexusMobs is disabled`, the load executor closes with a bounded 1-second wait and the catalog is cleared. Close is idempotent and logs `NexusMobs disabled.`.
+6. M2.2-1 registers no commands, permissions, listeners, scheduled tasks, PDC data or database resources; spawning and runtime entity lifecycle belong to M2.2-2.
 
 ## Conceptual module states for later milestones
 discovered → metadata validated → dependencies checked → initialized → enabled → active → disabling → disabled/failed. Exact implementation must respect Paper lifecycle.
