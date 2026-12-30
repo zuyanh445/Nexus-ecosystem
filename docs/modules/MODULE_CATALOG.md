@@ -1,13 +1,13 @@
 # Module Catalog
 
-**Status: M0 foundation, M1 NexusSkills and M2a (M2.1) NexusCombat foundation implemented; NexusMobs (M2b/M2.2) and other gameplay modules Planned.**
+**Status: M0 foundation, M1 NexusSkills, M2a (M2.1) NexusCombat foundation (accepted; PR #12 merged as `4098058`) and M2.2-1 NexusMobs public API/Paper-free core implemented; NexusMobs runtime (M2.2-2) and other gameplay modules Planned.**
 
 | Module | Responsibility | Priority | Status |
 |---|---|---|---|
 | NexusCore | Lifecycle, services, events, config, storage, registries, diagnostics | P0 | M0 foundation implemented |
 | NexusSkills | Triggers, conditions, targets, actions, cooldowns | P0 | M1 foundation implemented |
 | NexusCombat | Damage pipeline, damage types, mitigation, critical strikes, penetration, Paper application | P1 | M2a (M2.1) foundation implemented |
-| NexusMobs | Custom mobs, bosses, phases, spawn, AI, drops | P1 | Planned |
+| NexusMobs | Custom mobs, bosses, phases, spawn, AI, drops | P1 | M2.2-1 public API/Paper-free core implemented; M2.2-2 runtime Planned |
 | NexusItems | Items, stats, rarity, abilities, crafting, upgrades | P2 | Planned |
 | NexusEnchant | Custom enchantments | P3 | Planned |
 | NexusRPG | Classes, levels, EXP, attributes, progression | P3 | Planned |

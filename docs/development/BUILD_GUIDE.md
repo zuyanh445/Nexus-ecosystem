@@ -1,6 +1,6 @@
 # Build Guide
 
-**Status: Implemented for M0, M1 and M2.1.**
+**Status: Implemented for M0, M1, M2.1 and M2.2-1.**
 
 ## Prerequisites
 - Git.
@@ -15,6 +15,7 @@
 - `nexus-core` — NexusCore Paper plugin (deployable JAR).
 - `nexus-skills` — NexusSkills M1 Paper plugin (separate deployable JAR).
 - `nexus-combat` — NexusCombat M2.1 Paper plugin (separate deployable JAR).
+- `nexus-mobs` — NexusMobs M2.2-1 Paper-free core plugin scaffold (separate deployable JAR).
 
 ## Commands
 Run from the repository root:
@@ -29,6 +30,8 @@ Run from the repository root:
 ./gradlew :nexus-skills:shadowJar
 ./gradlew :nexus-combat:test
 ./gradlew :nexus-combat:shadowJar
+./gradlew :nexus-mobs:test
+./gradlew :nexus-mobs:shadowJar
 ```
 
 `./gradlew build` runs compilation, tests and the shaded plugin JARs. The deployable
@@ -38,6 +41,7 @@ artifacts are:
 nexus-core/build/libs/nexus-core-0.1.0-SNAPSHOT.jar
 nexus-skills/build/libs/nexus-skills-0.1.0-SNAPSHOT.jar
 nexus-combat/build/libs/nexus-combat-0.1.0-SNAPSHOT.jar
+nexus-mobs/build/libs/nexus-mobs-0.1.0-SNAPSHOT.jar
 ```
 
 The NexusCore shaded JAR contains `nexus-api`, `nexus-common`, `nexus-paper`,
@@ -46,7 +50,7 @@ its engine, registries, YAML loader, Paper adapters and SnakeYAML Engine relocat
 `io.github.zuyanh445.nexus.skills.libs.snakeyaml.engine`. It does not bundle
 `nexus-api` (NexusCore supplies it through `join-classpath`), SQLite JDBC, Paper API,
 Bukkit classes or SLF4J. Paper API is `compileOnly` and is not bundled in either JAR.
-SLF4J API is provided by Paper at runtime and is not bundled. The NexusCombat shaded JAR contains
+SLF4J API is provided by Paper at runtime and is not bundled. The NexusMobs M2.2-1 shaded JAR contains its Paper-free mob core and plugin scaffold with SnakeYAML Engine relocated to `io.github.zuyanh445.nexus.mobs.libs.snakeyaml.engine`; it does not bundle `nexus-api`, Paper/Bukkit, SLF4J or SQLite JDBC and contains no unrelocated SnakeYAML classes. The NexusCombat shaded JAR contains
 its engine, registries, YAML loader and Paper adapter with SnakeYAML Engine relocated to
 `io.github.zuyanh445.nexus.combat.libs.snakeyaml.engine`; it does not bundle `nexus-api`,
 Paper/Bukkit, SLF4J or SQLite JDBC.

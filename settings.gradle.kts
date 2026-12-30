@@ -22,4 +22,5 @@ include(
     "nexus-core",
     "nexus-skills",
     "nexus-combat",
+    "nexus-mobs",
 )

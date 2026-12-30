@@ -1,0 +1,28 @@
+schema-version: 1
+id: nexus:bone_colossus
+entity-type: minecraft:wither_skeleton
+display-name: Bone Colossus
+attributes:
+  minecraft:max_health: 200.0
+  minecraft:movement_speed: 0.22
+  minecraft:attack_damage: 12.0
+  minecraft:armor: 8.0
+  minecraft:armor_toughness: 4.0
+  minecraft:knockback_resistance: 0.5
+equipment:
+  main-hand: minecraft:stone_sword
+  head: minecraft:iron_helmet
+drops:
+  - id: nexus:bone
+    item: minecraft:bone
+    weight: 8.0
+    min-quantity: 1
+    max-quantity: 3
+  - id: nexus:wither_skull
+    item: minecraft:wither_skeleton_skull
+    weight: 0.5
+    min-quantity: 1
+    max-quantity: 1
+boss:
+  transition-threshold: 0.5
+  transition-cooldown-ticks: 40
