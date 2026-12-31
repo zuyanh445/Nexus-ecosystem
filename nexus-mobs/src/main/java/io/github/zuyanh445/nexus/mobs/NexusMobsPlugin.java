@@ -4,13 +4,18 @@ import io.github.zuyanh445.nexus.api.NexusApi;
 import io.github.zuyanh445.nexus.mobs.engine.MobEngine;
 import io.github.zuyanh445.nexus.mobs.engine.MobLimits;
 import io.github.zuyanh445.nexus.mobs.engine.MobModule;
+import io.github.zuyanh445.nexus.mobs.paper.PaperMobPlatform;
+import io.github.zuyanh445.nexus.mobs.runtime.MobRuntimeLimits;
+import io.github.zuyanh445.nexus.mobs.runtime.MobRuntimeService;
 import java.util.logging.Level;
 import org.bukkit.plugin.java.JavaPlugin;
 
-/** NexusMobs M2.2-1 Paper plugin entry point. */
+/** NexusMobs M2.2-2 Paper plugin entry point. */
 public final class NexusMobsPlugin extends JavaPlugin {
 
     private MobModule module;
+    private MobRuntimeService runtime;
+    private PaperMobPlatform platform;
 
     @Override
     public void onEnable() {
@@ -23,6 +28,15 @@ public final class NexusMobsPlugin extends JavaPlugin {
         }
         try {
             MobEngine engine = new MobEngine(MobLimits.defaults());
+            platform = new PaperMobPlatform(this, getLogger());
+            runtime = new MobRuntimeService(
+                    api,
+                    engine::definition,
+                    platform,
+                    MobRuntimeLimits.defaults(),
+                    getLogger());
+            engine.attachRuntime(runtime);
+            platform.bind(runtime);
             module = new MobModule(
                     api, engine, getDataFolder().toPath().resolve("mobs"), getLogger());
             module.start();
@@ -32,7 +46,8 @@ public final class NexusMobsPlugin extends JavaPlugin {
             getServer().getPluginManager().disablePlugin(this);
             return;
         }
-        getLogger().info("NexusMobs enabled. Loading mob definitions asynchronously.");
+        getLogger().info(
+                "NexusMobs enabled. Loading mob definitions asynchronously; runtime ready.");
     }
 
     @Override
@@ -42,13 +57,31 @@ public final class NexusMobsPlugin extends JavaPlugin {
     }
 
     private void closeQuietly() {
-        MobModule current = module;
+        MobModule currentModule = module;
         module = null;
-        if (current != null) {
+        if (currentModule != null) {
             try {
-                current.close();
+                currentModule.close();
             } catch (RuntimeException error) {
                 getLogger().log(Level.WARNING, "Failed to close NexusMobs module", error);
+            }
+        }
+        MobRuntimeService currentRuntime = runtime;
+        runtime = null;
+        if (currentRuntime != null) {
+            try {
+                currentRuntime.close();
+            } catch (RuntimeException error) {
+                getLogger().log(Level.WARNING, "Failed to close NexusMobs runtime", error);
+            }
+        }
+        PaperMobPlatform currentPlatform = platform;
+        platform = null;
+        if (currentPlatform != null) {
+            try {
+                currentPlatform.close();
+            } catch (RuntimeException error) {
+                getLogger().log(Level.WARNING, "Failed to close NexusMobs platform", error);
             }
         }
     }

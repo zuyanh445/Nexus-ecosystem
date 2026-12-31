@@ -1,6 +1,6 @@
 # Lifecycle
 
-**Status: Approved requirements; M0 NexusCore, M1 NexusSkills, M2.1 NexusCombat and M2.2-1 NexusMobs lifecycles implemented.**
+**Status: Approved requirements; M0 NexusCore, M1 NexusSkills, M2.1 NexusCombat, M2.2-1 NexusMobs core and M2.2-2 NexusMobs runtime lifecycles implemented (M2.2-2 pending review).**
 
 NexusCore and every module JAR follow Paper's documented plugin lifecycle. Do not instantiate, force-enable or force-disable other Paper plugins.
 
@@ -36,6 +36,14 @@ NexusCore and every module JAR follow Paper's documented plugin lifecycle. Do no
 4. Loading parses and validates every `.yml` file on the worker and publishes one immutable catalog snapshot only when the whole candidate set is valid. The initial result logs the loaded definition count or validation errors. A failed initial load leaves the catalog empty; a failed later reload keeps the previous snapshot.
 5. `onDisable` calls `MobModule.close()`, which closes the service registration first, then closes the engine: reloads fail with `NexusMobs is disabled`, the load executor closes with a bounded 1-second wait and the catalog is cleared. Close is idempotent and logs `NexusMobs disabled.`.
 6. M2.2-1 registers no commands, permissions, listeners, scheduled tasks, PDC data or database resources; spawning and runtime entity lifecycle belong to M2.2-2.
+
+## M2.2-2 NexusMobs lifecycle (Paper runtime adapter)
+1. Paper loads NexusMobs from `paper-plugin.yml` with required NexusCore (`load: BEFORE`, `join-classpath: true`), optional NexusSkills (`load: BEFORE`, `required: false`) and optional NexusCombat (`load: AFTER`, `required: false`). NexusMobs loads when either optional plugin is absent.
+2. `onEnable` loads `NexusApi` from Paper's `ServicesManager`; if unavailable it logs an error and disables itself. It creates `MobEngine`, `PaperMobPlatform`, `MobRuntimeService`, attaches the runtime to the engine, binds the platform listeners and calls `MobModule.start()`; any construction/start failure closes partially created state and disables the plugin.
+3. The runtime registers lifecycle trigger names `MOB_SPAWN`, `MOB_DEATH`, `MOB_PHASE_TRANSITION` best-effort when `SkillsApi` is already in the NexusCore service registry, and re-checks before each dispatch. Initial mob definition loading remains asynchronous on the bounded `NexusMobs-Loader` worker; reloads are rejected while closing.
+4. Spawn/despawn/cleanup work is scheduled through Paper's global-region, region and entity schedulers; spawn futures register a record only after entity initialization succeeds. Listeners are registered on the platform until disable.
+5. On `onDisable`, `NexusMobsPlugin.closeQuietly` closes in order: module (`MobsApi` unregistered, reloads rejected, catalog cleared, loader closed with bounded wait), runtime (idempotent: pending spawn/despawn futures completed `FAILED` with `NexusMobs is disabled`, registry drained, owned and pending-despawn entities removed only when PDC identity matches, boss bars removed, skill/combat dispatchers closed), platform (all listeners unregistered via `HandlerList.unregisterAll`, tracked scheduler tasks cancelled, remaining boss bars removed). Close is idempotent and logs `NexusMobs disabled.`.
+6. M2.2-2 registers no commands, permissions, database resources or persistent entity storage; the runtime registry is in-memory only and is not rebuilt from saved PDC entities at startup.
 
 ## Conceptual module states for later milestones
 discovered → metadata validated → dependencies checked → initialized → enabled → active → disabling → disabled/failed. Exact implementation must respect Paper lifecycle.
