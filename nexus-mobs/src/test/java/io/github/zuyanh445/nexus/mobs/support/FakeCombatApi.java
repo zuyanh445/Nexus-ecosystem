@@ -23,6 +23,7 @@ public final class FakeCombatApi implements CombatApi {
     private final List<DamageRequest> appliedRequests =
             Collections.synchronizedList(new ArrayList<>());
     public volatile boolean immediateExceptional;
+    public volatile DamageResult.Status immediateStatus;
     public volatile RuntimeException applyThrow;
 
     public List<DamageRequest> appliedRequests() {
@@ -45,6 +46,16 @@ public final class FakeCombatApi implements CombatApi {
         }
         if (immediateExceptional) {
             return CompletableFuture.failedFuture(new IllegalStateException("NexusCombat is disabled"));
+        }
+        DamageResult.Status status = immediateStatus;
+        if (status != null) {
+            return CompletableFuture.completedFuture(new DamageResult(
+                    status,
+                    request,
+                    DamageCalculation.rejected(request.baseAmount(), "immediate test result"),
+                    null,
+                    null,
+                    "immediate test result"));
         }
         return new CompletableFuture<>();
     }

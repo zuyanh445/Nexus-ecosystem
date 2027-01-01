@@ -96,6 +96,17 @@ public final class MobCombatIntegration {
         if (future == null || future.isCompletedExceptionally()) {
             return false;
         }
+        if (future.isDone()) {
+            DamageResult immediate;
+            try {
+                immediate = future.join();
+            } catch (RuntimeException error) {
+                return false;
+            }
+            if (immediate == null || immediate.status() == DamageResult.Status.FAILED) {
+                return false;
+            }
+        }
         future.whenComplete((result, error) -> {
             if (closed) {
                 return;

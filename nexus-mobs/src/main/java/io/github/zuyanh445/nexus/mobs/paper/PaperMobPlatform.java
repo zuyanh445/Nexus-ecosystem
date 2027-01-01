@@ -251,6 +251,11 @@ public final class PaperMobPlatform implements MobPlatform, Listener {
             completeFailed(state, callback, "Mob entity became invalid during initialization");
             return;
         }
+        if (closed.get()) {
+            removeEntitySafely(living);
+            completeFailed(state, callback, "NexusMobs is disabled");
+            return;
+        }
         completeReady(state, callback, living.getUniqueId());
     }
 
@@ -333,7 +338,6 @@ public final class PaperMobPlatform implements MobPlatform, Listener {
         try {
             ScheduledTask global = server.getGlobalRegionScheduler().run(plugin, task -> {
                 untrack(task);
-                removeBossBar(entityId);
                 if (closed.get()) {
                     once.completed(false, "NexusMobs is disabled");
                     return;
@@ -346,11 +350,16 @@ public final class PaperMobPlatform implements MobPlatform, Listener {
                     return;
                 }
                 if (entity == null || !entity.isValid()) {
+                    removeBossBar(entityId);
                     once.completed(true, "Entity was already removed");
                     return;
                 }
                 if (entity.isDead()) {
-                    removeEntitySafely(entity);
+                    if (!removeEntityChecked(entity)) {
+                        once.completed(false, "Failed to remove dead entity");
+                        return;
+                    }
+                    removeBossBar(entityId);
                     once.completed(true, "Entity was already dead");
                     return;
                 }
@@ -367,6 +376,7 @@ public final class PaperMobPlatform implements MobPlatform, Listener {
                             return;
                         }
                         if (!entity.isValid()) {
+                            removeBossBar(entityId);
                             once.completed(true, "Entity was removed before despawn");
                             return;
                         }
@@ -375,9 +385,16 @@ public final class PaperMobPlatform implements MobPlatform, Listener {
                                     "Entity identity does not match the runtime record");
                             return;
                         }
-                        removeEntitySafely(entity);
+                        if (!removeEntityChecked(entity)) {
+                            once.completed(false, "Failed to remove mob entity");
+                            return;
+                        }
+                        removeBossBar(entityId);
                         once.completed(true, "");
-                    }, () -> once.completed(true, "Entity was removed before despawn"));
+                    }, () -> {
+                        removeBossBar(entityId);
+                        once.completed(true, "Entity was removed before despawn");
+                    });
                 } catch (RuntimeException error) {
                     once.completed(false,
                             "Failed to schedule entity despawn: " + message(error));
@@ -390,20 +407,18 @@ public final class PaperMobPlatform implements MobPlatform, Listener {
                 track(entityTask);
             });
             if (global == null) {
-                removeBossBar(entityId);
                 once.completed(false, "Global region scheduler rejected despawn");
                 return;
             }
             track(global);
         } catch (RuntimeException error) {
-            removeBossBar(entityId);
             once.completed(false, "Failed to schedule despawn: " + message(error));
         }
     }
 
     @Override
     public void discardEntity(UUID entityId, MobIdentity identity) {
-        if (entityId == null || identity == null || closed.get()) {
+        if (entityId == null || identity == null) {
             return;
         }
         removeOwnedNowOrScheduled(entityId, identity);
@@ -535,7 +550,7 @@ public final class PaperMobPlatform implements MobPlatform, Listener {
         Location origin = boss.getLocation();
         List<Player> players = new ArrayList<>(world.getPlayers());
         players.sort(Comparator
-                .comparingDouble((Player player) -> player.getLocation().distanceSquared(origin))
+                .comparingDouble((Player player) -> safeDistanceSquared(player, origin))
                 .thenComparing(player -> player.getUniqueId().toString()));
         Set<UUID> viewers = new LinkedHashSet<>();
         double maxDistanceSquared = BOSS_BAR_RADIUS * BOSS_BAR_RADIUS;
@@ -543,15 +558,20 @@ public final class PaperMobPlatform implements MobPlatform, Listener {
             if (viewers.size() >= MAX_BOSS_BAR_VIEWERS) {
                 break;
             }
-            try {
-                if (player.getLocation().distanceSquared(origin) <= maxDistanceSquared) {
-                    viewers.add(player.getUniqueId());
-                }
-            } catch (RuntimeException ignored) {
-                // Skip players that changed world or disconnected during iteration.
+            if (safeDistanceSquared(player, origin) <= maxDistanceSquared) {
+                viewers.add(player.getUniqueId());
             }
         }
         return viewers;
+    }
+
+    private static double safeDistanceSquared(Player player, Location origin) {
+        try {
+            return player.getLocation().distanceSquared(origin);
+        } catch (RuntimeException ignored) {
+            // A player that changed world or disconnected must not abort audience refresh.
+            return Double.POSITIVE_INFINITY;
+        }
     }
 
     @Override
@@ -826,6 +846,18 @@ public final class PaperMobPlatform implements MobPlatform, Listener {
         } catch (RuntimeException ignored) {
             // Cleanup must continue for remaining runtime state.
         }
+    }
+
+    private static boolean removeEntityChecked(Entity entity) {
+        if (entity == null || !entity.isValid()) {
+            return true;
+        }
+        try {
+            entity.remove();
+        } catch (RuntimeException error) {
+            return false;
+        }
+        return !entity.isValid();
     }
 
     private static void completeReady(SpawnState state, SpawnCallback callback, UUID entityId) {

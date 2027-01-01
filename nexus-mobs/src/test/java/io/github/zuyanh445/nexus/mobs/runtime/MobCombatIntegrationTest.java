@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.zuyanh445.nexus.api.combat.CombatApi;
 import io.github.zuyanh445.nexus.api.combat.DamageMitigationMode;
 import io.github.zuyanh445.nexus.api.combat.DamageRequest;
+import io.github.zuyanh445.nexus.api.combat.DamageResult;
 import io.github.zuyanh445.nexus.api.combat.DamageType;
 import io.github.zuyanh445.nexus.api.combat.Penetration;
 import io.github.zuyanh445.nexus.mobs.support.FakeCombatApi;
@@ -74,6 +75,30 @@ class MobCombatIntegrationTest {
             assertFalse(integration.routeAttack(null, target, 5.0));
             assertFalse(integration.routeAttack(mob, null, 5.0));
             assertEquals(before, combat.appliedRequests().size());
+        } finally {
+            integration.close();
+        }
+    }
+
+    @Test
+    void routeAttackLeavesVanillaPathOnImmediatelyCompletedFailureResult() {
+        TestNexusApi api = new TestNexusApi();
+        FakeCombatApi combat = new FakeCombatApi();
+        api.registry().register(CombatApi.SERVICE_KEY, combat);
+        MobCombatIntegration integration =
+                new MobCombatIntegration(api, MobTestSupport.silentLogger());
+        UUID mob = UUID.randomUUID();
+        UUID target = UUID.randomUUID();
+        try {
+            combat.immediateStatus = DamageResult.Status.FAILED;
+            assertFalse(integration.routeAttack(mob, target, 5.0));
+            assertNotNull(combat.appliedRequests().get(combat.appliedRequests().size() - 1));
+
+            combat.immediateStatus = DamageResult.Status.VETOED;
+            assertTrue(integration.routeAttack(mob, target, 5.0));
+
+            combat.immediateStatus = DamageResult.Status.APPLIED;
+            assertTrue(integration.routeAttack(mob, target, 5.0));
         } finally {
             integration.close();
         }

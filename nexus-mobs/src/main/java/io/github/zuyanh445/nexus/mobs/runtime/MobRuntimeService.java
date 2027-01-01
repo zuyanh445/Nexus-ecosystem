@@ -224,6 +224,14 @@ public final class MobRuntimeService implements AutoCloseable {
                 return CompletableFuture.failedFuture(
                         new IllegalStateException("NexusMobs is disabled"));
             }
+            for (PendingDespawn inProgress : pendingDespawns) {
+                if (inProgress.entityId.equals(entityId)) {
+                    return CompletableFuture.completedFuture(new MobDespawnResult(
+                            MobDespawnResult.Status.FAILED,
+                            entityId,
+                            "Despawn is already in progress for this entity"));
+                }
+            }
             record = registry.find(entityId).orElse(null);
             if (record == null) {
                 return CompletableFuture.completedFuture(new MobDespawnResult(
@@ -238,7 +246,6 @@ public final class MobRuntimeService implements AutoCloseable {
                         "Runtime operation queue is full (maximum "
                                 + limits.maxPendingOperations() + ")"));
             }
-            registry.remove(entityId);
             pending = new PendingDespawn(entityId, record.identity());
             pendingDespawns.add(pending);
         }
@@ -249,7 +256,6 @@ public final class MobRuntimeService implements AutoCloseable {
                     record.identity(),
                     (success, reason) -> settleDespawn(operation, success, reason));
         } catch (RuntimeException error) {
-            runPlatform(() -> platform.removeBossBar(entityId), "remove boss bar");
             settleDespawn(
                     operation, false, "Failed to schedule despawn: " + message(error));
         }
@@ -263,8 +269,12 @@ public final class MobRuntimeService implements AutoCloseable {
             }
             pending.settled = true;
             pendingDespawns.remove(pending);
+            if (success) {
+                removeRecordLocked(pending.entityId);
+            }
         }
         if (success) {
+            runPlatform(() -> platform.removeBossBar(pending.entityId), "remove boss bar");
             pending.future.complete(new MobDespawnResult(
                     MobDespawnResult.Status.DESPAWNED,
                     pending.entityId,
@@ -292,7 +302,7 @@ public final class MobRuntimeService implements AutoCloseable {
             if (closed) {
                 return Optional.empty();
             }
-            record = registry.remove(entityId).orElse(null);
+            record = removeRecordLocked(entityId);
         }
         if (record == null) {
             return Optional.empty();
@@ -314,7 +324,7 @@ public final class MobRuntimeService implements AutoCloseable {
         }
         MobRuntimeRecord record;
         synchronized (lock) {
-            record = registry.remove(entityId).orElse(null);
+            record = removeRecordLocked(entityId);
         }
         if (record == null) {
             return false;
@@ -340,7 +350,7 @@ public final class MobRuntimeService implements AutoCloseable {
             }
             record = registry.find(entityId).orElse(null);
         }
-        if (record == null || !record.boss()) {
+        if (record == null || !record.boss() || record.isRemoved()) {
             return Optional.empty();
         }
         Optional<BossTransitionResult> evaluation =
@@ -348,13 +358,13 @@ public final class MobRuntimeService implements AutoCloseable {
         if (evaluation.isEmpty()) {
             return Optional.empty();
         }
-        if (!isRegistered(entityId)) {
+        if (!isRegistered(entityId) || record.isRemoved()) {
             return Optional.empty();
         }
         BossPhase currentPhase = record.phase();
         runPlatform(() -> platform.updateBossBar(
                 entityId, record.definition(), healthRatio, currentPhase), "update boss bar");
-        if (evaluation.get().transitioned() && isRegistered(entityId)) {
+        if (evaluation.get().transitioned() && isRegistered(entityId) && !record.isRemoved()) {
             skills.dispatch(
                     MobLifecycleTrigger.MOB_PHASE_TRANSITION,
                     record,
@@ -433,6 +443,9 @@ public final class MobRuntimeService implements AutoCloseable {
             closed = true;
             registry.close();
             records = registry.drainAll();
+            for (MobRuntimeRecord record : records) {
+                record.markRemoved();
+            }
             spawns = new ArrayList<>(pendingSpawns);
             pendingSpawns.clear();
             despawns = new ArrayList<>(pendingDespawns);
@@ -455,14 +468,19 @@ public final class MobRuntimeService implements AutoCloseable {
                     MobDespawnResult.Status.FAILED, despawn.entityId, "NexusMobs is disabled"));
         }
         runPlatform(platform::removeAllBossBars, "remove all boss bars");
+        Set<UUID> cleaned = new HashSet<>();
         for (MobRuntimeRecord record : records) {
             UUID entityId = record.entityId();
             MobIdentity identity = record.identity();
+            cleaned.add(entityId);
             runPlatform(() -> platform.removeBossBar(entityId), "remove boss bar");
             runPlatform(() -> platform.cleanupEntity(entityId, identity), "cleanup entity");
         }
         for (PendingDespawn despawn : despawns) {
             UUID entityId = despawn.entityId;
+            if (!cleaned.add(entityId)) {
+                continue;
+            }
             MobIdentity identity = despawn.identity;
             runPlatform(() -> platform.removeBossBar(entityId), "remove boss bar");
             runPlatform(() -> platform.cleanupEntity(entityId, identity), "cleanup entity");
@@ -470,18 +488,38 @@ public final class MobRuntimeService implements AutoCloseable {
     }
 
     private String precheckLimitsLocked(MobSpawnRequest request, MobDefinition definition) {
-        if (registry.size() >= limits.maxActiveMobs()) {
+        int total = registry.size();
+        int perDefinition = registry.countByDefinition(definition.id());
+        int perWorld = registry.countByWorld(request.world());
+        for (PendingSpawn pending : pendingSpawns) {
+            total++;
+            if (pending.definition.id().equals(definition.id())) {
+                perDefinition++;
+            }
+            if (pending.request.world().equals(request.world())) {
+                perWorld++;
+            }
+        }
+        if (total >= limits.maxActiveMobs()) {
             return "Active mob limit reached (maximum " + limits.maxActiveMobs() + ")";
         }
-        if (registry.countByDefinition(definition.id()) >= limits.maxActivePerDefinition()) {
+        if (perDefinition >= limits.maxActivePerDefinition()) {
             return "Active mob limit for definition '" + definition.id()
                     + "' reached (maximum " + limits.maxActivePerDefinition() + ")";
         }
-        if (registry.countByWorld(request.world()) >= limits.maxActivePerWorld()) {
+        if (perWorld >= limits.maxActivePerWorld()) {
             return "Active mob limit for world '" + request.world()
                     + "' reached (maximum " + limits.maxActivePerWorld() + ")";
         }
         return null;
+    }
+
+    private MobRuntimeRecord removeRecordLocked(UUID entityId) {
+        MobRuntimeRecord record = registry.remove(entityId).orElse(null);
+        if (record != null) {
+            record.markRemoved();
+        }
+        return record;
     }
 
     private int pendingOperationCountLocked() {

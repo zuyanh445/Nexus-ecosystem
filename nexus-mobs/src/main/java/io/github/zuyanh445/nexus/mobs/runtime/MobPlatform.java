@@ -50,9 +50,13 @@ public interface MobPlatform {
             SpawnCallback callback);
 
     /**
-     * Schedules removal of one runtime-owned entity after the runtime record
-     * was removed. The implementation must verify persistent identity before
-     * removing an entity and must also remove its boss bar.
+     * Schedules removal of one runtime-owned entity while its runtime record
+     * is still registered. The implementation must verify persistent identity
+     * before removing an entity. On success it must remove the entity (or
+     * confirm it is already gone) and remove its boss bar; on failure it must
+     * leave the entity, its boss bar and the runtime record intact so the
+     * despawn can be retried. The runtime removes the record only after a
+     * successful completion.
      */
     void scheduleDespawn(UUID entityId, MobIdentity expectedIdentity, Completion completion);
 

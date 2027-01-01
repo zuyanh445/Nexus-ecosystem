@@ -83,6 +83,18 @@ class MobRuntimeRecordTest {
     }
 
     @Test
+    void markedRemovedRecordCannotTransition() {
+        MobRuntimeRecord record = record(MobTestSupport.boss("example:boss", 0.5));
+        assertFalse(record.isRemoved());
+        record.markRemoved();
+        assertTrue(record.isRemoved());
+        BossTransitionResult result = record.evaluateBoss(0.0, 5, true, false).orElseThrow();
+        assertFalse(result.transitioned());
+        assertEquals("Boss is removed", result.reason());
+        assertEquals(BossPhase.PHASE_1, record.phase());
+    }
+
+    @Test
     void concurrentEvaluationProducesAtMostOneTransition() throws Exception {
         MobRuntimeRecord record = record(MobTestSupport.boss("example:boss", 0.5));
         int threads = 8;

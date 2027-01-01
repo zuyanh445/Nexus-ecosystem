@@ -29,6 +29,7 @@ public final class MobRuntimeRecord {
     private final BossStateMachine bossMachine;
     private final Object bossLock = new Object();
     private BossPhase phase;
+    private boolean removed;
 
     public MobRuntimeRecord(
             UUID entityId,
@@ -83,6 +84,20 @@ public final class MobRuntimeRecord {
         }
     }
 
+    /** Marks this runtime record as removed from the active registry. */
+    public void markRemoved() {
+        synchronized (bossLock) {
+            removed = true;
+        }
+    }
+
+    /** True when this runtime record was removed from the active registry. */
+    public boolean isRemoved() {
+        synchronized (bossLock) {
+            return removed;
+        }
+    }
+
     /**
      * Evaluates one immutable boss snapshot.
      *
@@ -94,8 +109,9 @@ public final class MobRuntimeRecord {
             return java.util.Optional.empty();
         }
         synchronized (bossLock) {
-            BossTransitionResult result =
-                    bossMachine.evaluate(new BossStateSnapshot(healthRatio, tick, active, removed));
+            boolean effectiveRemoved = removed || this.removed;
+            BossTransitionResult result = bossMachine.evaluate(
+                    new BossStateSnapshot(healthRatio, tick, active && !effectiveRemoved, effectiveRemoved));
             if (result.transitioned()) {
                 phase = result.currentPhase();
             }

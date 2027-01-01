@@ -259,6 +259,76 @@ class MobRuntimeServiceTest {
     }
 
     @Test
+    void pendingSpawnsReserveActiveLimitsBeforeEntityCreation() throws Exception {
+        MobDefinition alpha = MobTestSupport.mob("example:alpha");
+        MobDefinition beta = MobTestSupport.mob("example:beta");
+        Map<String, MobDefinition> definitions = Map.of("example:alpha", alpha, "example:beta", beta);
+
+        FakeMobPlatform totalPlatform = new FakeMobPlatform();
+        totalPlatform.autoReady = false;
+        TestNexusApi totalApi = new TestNexusApi();
+        MobRuntimeService totalLimited = MobTestSupport.service(
+                totalApi, definitions, totalPlatform, new MobRuntimeLimits(1, 5, 5, 10));
+        try {
+            CompletableFuture<MobSpawnResult> first = totalLimited.spawn(
+                    new MobSpawnRequest("example:alpha", "world", 1.0, 64.0, 2.0));
+            assertFalse(first.isDone());
+            MobSpawnResult second = totalLimited.spawn(
+                    new MobSpawnRequest("example:beta", "world", 1.0, 64.0, 2.0)).get(5, SECONDS);
+            assertEquals(MobSpawnResult.Status.REJECTED, second.status());
+            assertTrue(second.reason().contains("Active mob limit reached (maximum 1)"));
+            assertEquals(1, totalPlatform.spawnCallsSnapshot().size());
+            totalPlatform.spawnCallsSnapshot().get(0).callback().ready(UUID.randomUUID());
+            assertTrue(first.get(5, SECONDS).spawned());
+            assertEquals(1, totalLimited.runtimeMobs().size());
+        } finally {
+            totalLimited.close();
+        }
+
+        FakeMobPlatform definitionPlatform = new FakeMobPlatform();
+        definitionPlatform.autoReady = false;
+        TestNexusApi definitionApi = new TestNexusApi();
+        MobRuntimeService definitionLimited = MobTestSupport.service(
+                definitionApi, definitions, definitionPlatform, new MobRuntimeLimits(10, 1, 10, 10));
+        try {
+            definitionLimited.spawn(new MobSpawnRequest("example:alpha", "world", 1.0, 64.0, 2.0));
+            MobSpawnResult sameDefinition = definitionLimited.spawn(
+                    new MobSpawnRequest("example:alpha", "world", 1.0, 64.0, 2.0)).get(5, SECONDS);
+            assertEquals(MobSpawnResult.Status.REJECTED, sameDefinition.status());
+            assertTrue(sameDefinition.reason().contains(
+                    "Active mob limit for definition 'example:alpha' reached (maximum 1)"));
+            assertEquals(1, definitionPlatform.spawnCallsSnapshot().size());
+            CompletableFuture<MobSpawnResult> otherDefinition = definitionLimited.spawn(
+                    new MobSpawnRequest("example:beta", "world", 1.0, 64.0, 2.0));
+            assertFalse(otherDefinition.isDone());
+            assertEquals(2, definitionPlatform.spawnCallsSnapshot().size());
+        } finally {
+            definitionLimited.close();
+        }
+
+        FakeMobPlatform worldPlatform = new FakeMobPlatform();
+        worldPlatform.autoReady = false;
+        TestNexusApi worldApi = new TestNexusApi();
+        MobRuntimeService worldLimited = MobTestSupport.service(
+                worldApi, definitions, worldPlatform, new MobRuntimeLimits(10, 5, 1, 10));
+        try {
+            worldLimited.spawn(new MobSpawnRequest("example:alpha", "world", 1.0, 64.0, 2.0));
+            MobSpawnResult sameWorld = worldLimited.spawn(
+                    new MobSpawnRequest("example:beta", "world", 1.0, 64.0, 2.0)).get(5, SECONDS);
+            assertEquals(MobSpawnResult.Status.REJECTED, sameWorld.status());
+            assertTrue(sameWorld.reason().contains(
+                    "Active mob limit for world 'world' reached (maximum 1)"));
+            assertEquals(1, worldPlatform.spawnCallsSnapshot().size());
+            CompletableFuture<MobSpawnResult> otherWorld = worldLimited.spawn(
+                    new MobSpawnRequest("example:beta", "nether", 1.0, 64.0, 2.0));
+            assertFalse(otherWorld.isDone());
+            assertEquals(2, worldPlatform.spawnCallsSnapshot().size());
+        } finally {
+            worldLimited.close();
+        }
+    }
+
+    @Test
     void spawnQueueIsBoundedAndCloseCompletesPendingSpawnAsFailed() throws Exception {
         MobDefinition scout = MobTestSupport.mob("example:scout");
         TestNexusApi api = new TestNexusApi();
@@ -344,7 +414,7 @@ class MobRuntimeServiceTest {
         platform.holdDespawns = true;
         CompletableFuture<MobDespawnResult> pending = service.despawn(result.entityId());
         assertFalse(pending.isDone());
-        assertTrue(service.runtimeMobs().isEmpty());
+        assertEquals(1, service.runtimeMobs().size());
 
         service.close();
         MobDespawnResult despawnResult = pending.get(5, SECONDS);
@@ -387,15 +457,70 @@ class MobRuntimeServiceTest {
             MobDespawnResult failed = service.despawn(second.entityId()).get(5, SECONDS);
             assertEquals(MobDespawnResult.Status.FAILED, failed.status());
             assertEquals("Entity identity does not match the runtime record", failed.reason());
+            assertEquals(Optional.of(service.runtimeMobs().get(0)), service.runtimeMob(second.entityId()));
+            assertEquals(second.entityId(), service.runtimeMobs().get(0).entityId());
+            assertFalse(platform.removedBossBar(second.entityId()));
+
+            platform.autoDespawnSuccess = true;
+            MobDespawnResult retried = service.despawn(second.entityId()).get(5, SECONDS);
+            assertEquals(MobDespawnResult.Status.DESPAWNED, retried.status());
             assertTrue(service.runtimeMob(second.entityId()).isEmpty());
+            assertTrue(platform.removedBossBar(second.entityId()));
 
             platform.scheduleDespawnFailure = new IllegalStateException("scheduler stopped");
             MobSpawnResult third = spawn(service, "example:scout");
             MobDespawnResult scheduleFailed = service.despawn(third.entityId()).get(5, SECONDS);
             assertEquals(MobDespawnResult.Status.FAILED, scheduleFailed.status());
             assertEquals("Failed to schedule despawn: scheduler stopped", scheduleFailed.reason());
-            assertTrue(platform.removedBossBar(third.entityId()));
+            assertFalse(platform.removedBossBar(third.entityId()));
+            assertEquals(1, service.runtimeMobs().size());
+            assertEquals(third.entityId(), service.runtimeMobs().get(0).entityId());
+            platform.scheduleDespawnFailure = null;
+            assertEquals(MobDespawnResult.Status.DESPAWNED,
+                    service.despawn(third.entityId()).get(5, SECONDS).status());
             assertTrue(service.runtimeMob(third.entityId()).isEmpty());
+        } finally {
+            service.close();
+        }
+    }
+
+    @Test
+    void failedDespawnKeepsRecordAndDuplicateDespawnIsRejectedWhilePending() throws Exception {
+        MobDefinition boss = MobTestSupport.boss("example:boss", 0.5);
+        TestNexusApi api = new TestNexusApi();
+        FakeMobPlatform platform = new FakeMobPlatform();
+        MobRuntimeService service = service(api, Map.of("example:boss", boss), platform);
+        try {
+            MobSpawnResult result = spawn(service, "example:boss");
+            assertTrue(result.spawned());
+            platform.holdDespawns = true;
+            CompletableFuture<MobDespawnResult> pending = service.despawn(result.entityId());
+            assertFalse(pending.isDone());
+            assertTrue(service.runtimeMob(result.entityId()).isPresent());
+            assertEquals(BossPhase.PHASE_1,
+                    service.runtimeMob(result.entityId()).orElseThrow().phase());
+            assertEquals(1, platform.despawnCalls.size());
+
+            MobDespawnResult duplicate = service.despawn(result.entityId()).get(5, SECONDS);
+            assertEquals(MobDespawnResult.Status.FAILED, duplicate.status());
+            assertTrue(duplicate.reason().contains("already in progress"));
+            assertEquals(1, platform.despawnCalls.size());
+            assertTrue(service.runtimeMob(result.entityId()).isPresent());
+            assertFalse(platform.removedBossBar(result.entityId()));
+
+            platform.despawnCalls.get(0).completion().completed(false, "entity still present");
+            MobDespawnResult failed = pending.get(5, SECONDS);
+            assertEquals(MobDespawnResult.Status.FAILED, failed.status());
+            assertEquals("entity still present", failed.reason());
+            assertTrue(service.runtimeMob(result.entityId()).isPresent());
+            assertFalse(platform.removedBossBar(result.entityId()));
+
+            platform.holdDespawns = false;
+            MobDespawnResult retried = service.despawn(result.entityId()).get(5, SECONDS);
+            assertEquals(MobDespawnResult.Status.DESPAWNED, retried.status());
+            assertTrue(service.runtimeMob(result.entityId()).isEmpty());
+            assertTrue(platform.removedBossBar(result.entityId()));
+            assertEquals(2, platform.despawnCalls.size());
         } finally {
             service.close();
         }
