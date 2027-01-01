@@ -1,16 +1,22 @@
 package io.github.zuyanh445.nexus.mobs.engine;
 
 import io.github.zuyanh445.nexus.api.mobs.MobDefinition;
+import io.github.zuyanh445.nexus.api.mobs.MobDespawnResult;
 import io.github.zuyanh445.nexus.api.mobs.MobReloadResult;
+import io.github.zuyanh445.nexus.api.mobs.MobRuntimeSnapshot;
+import io.github.zuyanh445.nexus.api.mobs.MobSpawnRequest;
+import io.github.zuyanh445.nexus.api.mobs.MobSpawnResult;
 import io.github.zuyanh445.nexus.api.mobs.MobsApi;
 import io.github.zuyanh445.nexus.mobs.config.MobDefinitionLoader;
 import io.github.zuyanh445.nexus.mobs.config.MobLoadOutcome;
 import io.github.zuyanh445.nexus.mobs.io.BoundedTaskExecutor;
+import io.github.zuyanh445.nexus.mobs.runtime.MobRuntimeService;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
 /**
@@ -35,6 +41,7 @@ public final class MobEngine implements MobsApi, AutoCloseable {
     private volatile boolean started;
     private volatile boolean closed;
     private volatile Path mobsDirectory;
+    private volatile MobRuntimeService runtime;
 
     public MobEngine(MobLimits limits) {
         Objects.requireNonNull(limits, "limits");
@@ -116,8 +123,66 @@ public final class MobEngine implements MobsApi, AutoCloseable {
     }
 
     /**
-     * Disables the engine, closes the load executor with a bounded wait and
-     * clears the active catalog. Idempotent.
+     * Attaches the Paper runtime coordinator used by the runtime service
+     * methods. Must be called before the engine is registered as a service;
+     * the runtime is closed when this engine closes.
+     *
+     * @throws IllegalStateException if the engine is closed or another runtime is attached
+     */
+    public void attachRuntime(MobRuntimeService runtimeService) {
+        Objects.requireNonNull(runtimeService, "runtimeService");
+        synchronized (stateLock) {
+            if (closed) {
+                throw new IllegalStateException("NexusMobs is disabled");
+            }
+            if (runtime != null && runtime != runtimeService) {
+                throw new IllegalStateException("NexusMobs runtime is already attached");
+            }
+            runtime = runtimeService;
+        }
+    }
+
+    @Override
+    public CompletableFuture<MobSpawnResult> spawn(MobSpawnRequest request) {
+        Objects.requireNonNull(request, "request");
+        MobRuntimeService current = runtime;
+        if (current == null) {
+            return MobsApi.super.spawn(request);
+        }
+        return current.spawn(request);
+    }
+
+    @Override
+    public CompletableFuture<MobDespawnResult> despawn(UUID entityId) {
+        Objects.requireNonNull(entityId, "entityId");
+        MobRuntimeService current = runtime;
+        if (current == null) {
+            return MobsApi.super.despawn(entityId);
+        }
+        return current.despawn(entityId);
+    }
+
+    @Override
+    public List<MobRuntimeSnapshot> runtimeMobs() {
+        MobRuntimeService current = runtime;
+        return current == null ? List.of() : current.runtimeMobs();
+    }
+
+    @Override
+    public List<MobRuntimeSnapshot> runtimeMobs(String definitionId) {
+        MobRuntimeService current = runtime;
+        return current == null ? List.of() : current.runtimeMobs(definitionId);
+    }
+
+    @Override
+    public Optional<MobRuntimeSnapshot> runtimeMob(UUID entityId) {
+        MobRuntimeService current = runtime;
+        return current == null ? Optional.empty() : current.runtimeMob(entityId);
+    }
+
+    /**
+     * Disables the engine, closes the attached runtime, closes the load
+     * executor with a bounded wait and clears the active catalog. Idempotent.
      */
     @Override
     public void close() {
@@ -126,6 +191,14 @@ public final class MobEngine implements MobsApi, AutoCloseable {
                 return;
             }
             closed = true;
+        }
+        MobRuntimeService currentRuntime = runtime;
+        if (currentRuntime != null) {
+            try {
+                currentRuntime.close();
+            } catch (RuntimeException ignored) {
+                // Shutdown cleanup continues with executor and catalog close.
+            }
         }
         loadExecutor.close(LOAD_CLOSE_TIMEOUT);
         catalog.reset();

@@ -1,6 +1,6 @@
 # Build Guide
 
-**Status: Implemented for M0, M1, M2.1 and M2.2-1.**
+**Status: Implemented for M0, M1, M2.1, M2.2-1 and M2.2-2.**
 
 ## Prerequisites
 - Git.
@@ -15,7 +15,7 @@
 - `nexus-core` — NexusCore Paper plugin (deployable JAR).
 - `nexus-skills` — NexusSkills M1 Paper plugin (separate deployable JAR).
 - `nexus-combat` — NexusCombat M2.1 Paper plugin (separate deployable JAR).
-- `nexus-mobs` — NexusMobs M2.2-1 Paper-free core plugin scaffold (separate deployable JAR).
+- `nexus-mobs` — NexusMobs M2.2-1 Paper-free core and M2.2-2 Paper runtime adapter (separate deployable JAR).
 
 ## Commands
 Run from the repository root:
@@ -89,6 +89,17 @@ enables, loads profiles, registers `nexus:combat`, applies real damage with Pape
 listeners modifying/cancelling events, reports unavailable targets, preserves
 last-known-good profiles on failed reload, removes the service on disable and
 stops cleanly; results are in [NEXUS_COMBAT.md](../modules/NEXUS_COMBAT.md).
+
+For M2.2-2 staging checks, put `nexus-core-0.1.0-SNAPSHOT.jar`,
+`nexus-skills-0.1.0-SNAPSHOT.jar`, `nexus-combat-0.1.0-SNAPSHOT.jar`,
+`nexus-mobs-0.1.0-SNAPSHOT.jar` and the example mobs
+`docs/examples/mobs/*.yml` under `plugins/NexusMobs/mobs/`, plus a temporary
+external probe plugin (not committed) that uses the public `MobsApi`,
+`SkillsApi` and `CombatApi` contracts. Verify definitions load, spawn/despawn and
+rejection paths, PDC identity and attribute/equipment/display application, boss
+phase transition and skill dispatch, drop handling, external-removal cleanup,
+combat-routed mob attack, reload behavior and clean disable; results are in
+[NEXUS_MOBS.md](../modules/NEXUS_MOBS.md).
 
 ## CI
 `.github/workflows/ci.yml` runs `./gradlew build --no-daemon --console=plain` on
